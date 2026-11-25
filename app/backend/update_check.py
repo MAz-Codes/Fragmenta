@@ -87,7 +87,7 @@ def artifact_key() -> str:
         return "macos-arm64"
     if sys.platform == "win32":
         return "windows-x64"
-    return "linux-x86_64-appimage" if os.environ.get("APPIMAGE") else "linux-x86_64-tar"
+    return "linux-x86_64-appimage" if os.environ.get("FRAGMENTA_APPIMAGE") else "linux-x86_64-tar"
 
 
 def _launcher_name() -> str:

@@ -52,7 +52,7 @@ class Installed:
                          mock.patch.object(uninstall, "LINUX_ENTRIES", self.entries),
                          mock.patch.dict(os.environ, PACKAGED),
                          mock.patch.object(uninstall.sys, "platform", "linux")]
-        os.environ.pop("APPIMAGE", None)
+        os.environ.pop("FRAGMENTA_APPIMAGE", None)
         for p in self._patches:
             p.start()
         return self
@@ -92,7 +92,7 @@ def test_nothing_happens_unless_it_looks_exactly_like_an_installed_app():
 def test_the_appimage_itself_is_what_gets_removed():
     with Installed() as i:
         image = write(i.app.parent / "Fragmenta.AppImage")
-        with mock.patch.dict(os.environ, {"APPIMAGE": str(image)}):
+        with mock.patch.dict(os.environ, {"FRAGMENTA_APPIMAGE": str(image)}):
             assert uninstall._app() == image
 
 
