@@ -28,6 +28,14 @@ The MIT License text is in [`vendor/stable-audio-3/LICENSE`](vendor/stable-audio
 
 BSD-3-Clause permits binary redistribution provided the copyright notice, license text, and disclaimer are reproduced — satisfied by this entry and the license/AUTHORS files inside each wheel. This attribution does not imply endorsement of Fragmenta by the flash-attn authors.
 
+### Inside the installers (macOS `.dmg`, Windows `Setup.exe`, Linux AppImage and tarball)
+
+The installers carry Fragmenta's own code plus the two tools below. The Python packages in the next section are **not** inside them: Fragmenta downloads those on first launch from PyPI, PyTorch's index and the Fragmenta-wheels releases, each with its own license files.
+
+- **CPython 3.14**, as built by [python-build-standalone](https://github.com/astral-sh/python-build-standalone): PSF License 2.0, text at `runtime/python/lib/python3.14/LICENSE.txt` in the installed app. It has other libraries built in, all under permissive licenses, among them OpenSSL (Apache-2.0), SQLite (public domain), Tcl/Tk (Tcl/Tk License), zlib, bzip2, XZ, libffi and Expat; python-build-standalone's documentation has the full list.
+- **uv** ([astral-sh/uv](https://github.com/astral-sh/uv)), which installs the packages: MIT or Apache-2.0, © Astral Software Inc. Text in [`licenses/UV_LICENSE_MIT.txt`](licenses/UV_LICENSE_MIT.txt).
+- The macOS and Windows launchers are frozen with [PyInstaller](https://pyinstaller.org), whose bootloader is GPL-2.0-or-later with an exception that allows shipping it in any program. The Windows setup program is made with [Inno Setup](https://jrsoftware.org/isinfo.php) (Inno Setup License).
+
 ---
 
 ## First-Party Assets
