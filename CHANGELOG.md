@@ -4,6 +4,31 @@ All notable changes to Fragmenta are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [2.0.0] - Unreleased
+
+### Added
+- Fragmenta is now an app you download: a `.dmg` for Mac, a `Setup.exe` for
+  Windows and an AppImage for Linux. No Python and no terminal. The first launch
+  downloads its packages. See `docs/UPGRADING.md` to move over from 1.x.
+- Settings → Uninstall Fragmenta… removes the installed app and its packages,
+  and lets you keep or remove your models, projects and audio.
+- MIDI: use several controllers at once, each with its own channel filter.
+  Mappings remember which controller they belong to.
+- Performance channels, presets and MIDI settings are saved as files in the data
+  folder. Settings → Import brings them over from another Fragmenta folder.
+
+### Changed
+- MIDI Learn tells a knob turn from a button press, so a controller that sends
+  both from one knob maps the way you moved it.
+
+### Fixed
+- Windows: Settings → Audio lists every output device, not only the system one.
+- A failed generation shows the error message instead of `[object Object]`.
+- Auto-annotate's progress bar moves while it works.
+- Linux: the window shows Fragmenta's icon on Wayland.
+- Linux: the first-run check says so when the ALSA library is missing, which
+  MIDI needs.
+
 ## [1.3.0] - 2026-11-02
 
 ### Added
