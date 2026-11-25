@@ -70,7 +70,7 @@ git push origin :build-dry-1 && git tag -d build-dry-1
 ## Release checklist
 
 1. On `dev/2.0`: set `VERSION`, add the `## [<VERSION>]` section to `CHANGELOG.md`
-   (`latest.json` takes its highlights from it), `npm run build` in `app/frontend`
+   (`latest.json` takes its highlights from it; an `-rc.N` build reads the final version's section), `npm run build` in `app/frontend`
    and commit the build.
 2. If `requirements.txt` changed: `python packaging/lock.py`, commit `locks/`.
 3. `git tag build-v<VERSION> && git push origin build-v<VERSION>` → draft release.
@@ -79,7 +79,8 @@ git push origin :build-dry-1 && git tag -d build-dry-1
    The draft starts from `release-notes.md` (first-open steps for Mac and Windows).
    Final: open the `release/X.Y` PR into `main` without the dev-only paths; after
    it's merged, retarget the draft to the merge commit, write the notes, publish.
-   Check `latest.json` first: CI writes it like 1.3's, with no `requires`.
+   Check `latest.json` first: CI states the Python version and links
+   `docs/UPGRADING.md` at the release's tag, so that file must be in the release.
 6. Update the HF Space in place.
 
 ## Building by hand (same scripts)
