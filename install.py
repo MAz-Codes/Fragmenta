@@ -538,7 +538,7 @@ def preflight(full: bool = False) -> dict:
                                 "Fragmenta won't use the GPU until it's updated.")
 
         if _alsa_missing():
-            warnings.append("The ALSA sound library (libasound2) isn't installed. "
+            warnings.append("The ALSA sound library (libasound2, or alsa-lib) isn't installed. "
                             "MIDI controllers won't work until it is.")
 
     report = {
