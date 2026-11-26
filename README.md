@@ -136,6 +136,8 @@ Datasets are built in the **Dataset Workbench** (the *Dataset* tab), an in-app w
    | **Rich** | Basic + zero-shot genre / mood / instruments via [LAION-CLAP](https://github.com/LAION-AI/CLAP) | ~2.35 GB one-time download |
 
    A **prompt template** (Music / Instrument / SFX) shapes how the tags are formatted, and the Rich tier's **CLAP vocabulary** is editable so tags match your own taxonomy.
+
+   If your audio came with descriptions, use **Import annotations**: pick the CSV, TSV or JSON file, check which column holds the file names and which the descriptions, and see what matches before anything changes. A `.txt` with the same name beside an audio file is picked up when you add the folder.
 5. **Check & create:** a health strip flags empty or duplicate prompts, sub-1 s clips, and unsupported formats. **Save** keeps a restartable draft; **Create Dataset** writes the final, training-ready form. Optionally **pre-encode latents** here for a 5–10× per-step training speed-up.
 
 The finished project shows up directly in the Training tab, with no export step.

@@ -12,6 +12,10 @@ All notable changes to Fragmenta are listed here. The format follows
   downloads its packages. See `docs/UPGRADING.md` to move over from 1.x.
 - Settings → Uninstall Fragmenta… removes the installed app and its packages,
   and lets you keep or remove your models, projects and audio.
+- Dataset: Import annotations brings descriptions in from a CSV, TSV or JSON
+  file that came with your audio. You see what matches before anything changes,
+  and Undo takes it back. A `.txt` beside an audio file is picked up when you
+  add the folder.
 - MIDI: use several controllers at once, each with its own channel filter.
   Mappings remember which controller they belong to.
 - Performance channels, presets and MIDI settings are saved as files in the data
