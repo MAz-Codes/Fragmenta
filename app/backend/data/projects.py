@@ -523,6 +523,17 @@ def _stage_file(src: Path, dst: Path, mode: str) -> str:
         return "copied"
 
 
+def _read_source_annotation(audio_path: Path) -> str:
+    """Text of `<audio name>.txt` beside a file being added, or ''."""
+    sidecar = audio_path.with_suffix(".txt")
+    try:
+        if not sidecar.is_file() or sidecar.stat().st_size > 64 * 1024:
+            return ""
+        return " ".join(sidecar.read_text(encoding="utf-8", errors="replace").split())
+    except OSError:
+        return ""
+
+
 def ingest_folder(name: str, source_folder: Path, mode: str) -> Dict[str, Any]:
     """Add every audio file under `source_folder` to project `name`.
 
@@ -551,6 +562,7 @@ def ingest_folder(name: str, source_folder: Path, mode: str) -> Dict[str, Any]:
     copied = 0
     symlinked = 0
     skipped = 0
+    annotated = 0
     with session.lock:
         for src in files:
             dst = proj_path / src.name
@@ -562,11 +574,16 @@ def ingest_folder(name: str, source_folder: Path, mode: str) -> Dict[str, Any]:
             else:
                 skipped += 1
             if tag != "skipped" and src.name not in session.clips:
-                # Newly added file — uncommitted.
+                # Newly added file — uncommitted. A .txt with the same name
+                # beside the source is its annotation (the layout Fragmenta
+                # and Stable Audio's own tools write); it comes in as an
+                # unsaved edit, like any other.
+                prompt = _read_source_annotation(src)
+                annotated += 1 if prompt else 0
                 session.clips[src.name] = ClipState(
                     file_name=src.name,
                     path=str(dst),
-                    prompt="",
+                    prompt=prompt,
                     committed_prompt="",
                     committed=False,
                 )
@@ -581,6 +598,7 @@ def ingest_folder(name: str, source_folder: Path, mode: str) -> Dict[str, Any]:
         "symlinked": symlinked,
         "skipped": skipped,
         "added": copied + symlinked,
+        "annotated": annotated,
     }
 
 
@@ -653,6 +671,32 @@ def inject_clip_prompts(
             "missing": missing,
             "undo_depth": len(session.inject_undo),
         }
+
+
+def clip_prompts(name: str) -> Dict[str, str]:
+    """{file_name: current in-memory prompt} for every clip."""
+    session = _get_or_load_session(name)
+    with session.lock:
+        return {c.file_name: c.prompt or "" for c in session.clips.values()}
+
+
+def set_clip_prompts(name: str, prompts: Dict[str, str]) -> Dict[str, Any]:
+    """Set many clips' prompts at once, each to its own text (an annotation
+    file import). In-memory like every other edit, and one step on the same
+    undo stack as a bulk injection, so Undo takes the whole import back."""
+    session = _get_or_load_session(name)
+    with session.lock:
+        snapshot: Dict[str, Tuple[str, str]] = {}
+        for file_name, text in prompts.items():
+            clip = session.clips.get(file_name)
+            if clip is None or (clip.prompt or "") == text:
+                continue
+            snapshot[file_name] = (clip.prompt or "", text)
+            clip.prompt = text
+        if snapshot:
+            session.inject_undo.append(snapshot)
+            del session.inject_undo[:-MAX_INJECT_UNDO]
+        return {"updated": len(snapshot), "undo_depth": len(session.inject_undo)}
 
 
 def undo_inject_prompts(name: str) -> Dict[str, Any]:
