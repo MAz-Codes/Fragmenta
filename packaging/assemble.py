@@ -61,7 +61,7 @@ REQUIRED = [
     "locks/linux-x86_64-cu128.txt", "locks/windows-x86_64-cu128.txt", "locks/macos-arm64.txt",
     "app/backend", "app/core", "app/frontend/build", "app/frontend/public",
     "vendor/stable-audio-3/stable_audio_3", "vendor/stable-audio-3/LICENSE",
-    "config", "licenses", "LICENSE", "NOTICE.md",
+    "config", "licenses", "LICENSE", "NOTICE.md", "TERMS.md",
 ]
 
 

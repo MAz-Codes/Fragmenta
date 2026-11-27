@@ -135,7 +135,7 @@ export function LicenseViewer({ open, onClose, licenses, fade }) {
     return (
         <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth {...fade}>
             <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <Box sx={{ flex: 1 }}>Licenses</Box>
+                <Box sx={{ flex: 1 }}>Terms and licenses</Box>
                 <IconButton size="small" onClick={onClose} aria-label="Close licenses"><CloseIcon size={18} /></IconButton>
             </DialogTitle>
             <DialogContent>
@@ -194,7 +194,7 @@ function AgreementTick({ checked, onChange, onRead }) {
                             onRead();
                         }}
                     >
-                        licenses
+                        terms and licenses
                     </TextButton>
                 </Typography>
             )}
@@ -223,7 +223,7 @@ export function LicenseAgreementDialog({ checkpoint, terms, onAgree, onClose }) 
     return (
         <>
             <Dialog open={Boolean(checkpoint)} onClose={onClose} maxWidth="sm" fullWidth>
-                <DialogTitle>Agree to the licenses</DialogTitle>
+                <DialogTitle>Agree to the terms and licenses</DialogTitle>
                 <DialogContent>
                     <Stack spacing={2}>
                         <Typography variant="body2" color="text.secondary">

@@ -19,13 +19,20 @@ from app.core.model_manager import mlx_models_visible
 
 STARTER_MODEL = "sa3-small-music-base"
 APPLE_SILICON_STARTER_MODEL = "sa3-mlx-small-music"
-# Date the texts in licenses/ were taken. Change it when they change, and
-# everyone is asked to agree again.
-TERMS_VERSION = "2026-10-22"
+# Date the texts in licenses/ and TERMS.md were taken. Change it when they
+# change, and everyone is asked to agree again.
+TERMS_VERSION = "2026-11-27"
 DISK_MARGIN_BYTES = 1_000_000_000
 GENERATION_KINDS = ("post-trained", "base", "mlx")
 
 LICENSE_TEXTS: Dict[str, Dict[str, str]] = {
+    "fragmenta": {
+        "title": "Fragmenta Terms",
+        "tab": "Fragmenta Terms",
+        "file": "TERMS.md",
+        "dir": "",  # beside LICENSE, not in licenses/
+        "url": "https://github.com/MAz-Codes/Fragmenta/blob/main/TERMS.md",
+    },
     "community": {
         "title": "Stability AI Community License",
         "tab": "Community License",
@@ -187,7 +194,7 @@ def agreement_error(accept_terms_version: Optional[str] = None) -> Optional[Dict
     if accept_terms_version == TERMS_VERSION:
         state = _save_state(accepted_terms_version=TERMS_VERSION, accepted_at=datetime.now().isoformat())
     if state.get("accepted_terms_version") != TERMS_VERSION:
-        return {"error": "Please agree to the license terms first.", "code": "terms"}
+        return {"error": "Please agree to the terms and licenses first.", "code": "terms"}
     return None
 
 
@@ -246,7 +253,7 @@ def license_text(license_id: str) -> Optional[Dict[str, str]]:
     info = LICENSE_TEXTS.get(license_id)
     if not info:
         return None
-    path = Path(get_config().project_root) / "licenses" / info["file"]
+    path = Path(get_config().project_root) / info.get("dir", "licenses") / info["file"]
     try:
         return {"title": info["title"], "url": info["url"], "text": path.read_text(encoding="utf-8")}
     except OSError:

@@ -700,7 +700,8 @@ def test_every_license_text_is_there():
         for license_id, info in starter.LICENSE_TEXTS.items():
             text = starter.license_text(license_id)
             assert text and len(text["text"]) > 500 and text["url"].startswith("https://"), license_id
-            assert (ROOT / "licenses" / info["file"]).exists()
+            assert (ROOT / info.get("dir", "licenses") / info["file"]).exists()
+    assert next(iter(starter.LICENSE_TEXTS)) == "fragmenta"   # the reader opens on Fragmenta's own terms
 
 
 def test_only_listed_texts_can_be_read():
