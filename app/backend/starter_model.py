@@ -8,6 +8,7 @@ whether a download was under way when the app quit.
 """
 import json
 import os
+import re
 import shutil
 from datetime import datetime
 from pathlib import Path
@@ -31,6 +32,7 @@ LICENSE_TEXTS: Dict[str, Dict[str, str]] = {
         "tab": "Fragmenta Terms",
         "file": "TERMS.md",
         "dir": "",  # beside LICENSE, not in licenses/
+        "markdown": True,  # ours, written for GitHub: shown as plain text in the app
         "url": "https://github.com/MAz-Codes/Fragmenta/blob/main/TERMS.md",
     },
     "community": {
@@ -249,12 +251,21 @@ def cancel(manager: Any) -> Dict[str, Any]:
     return {"cancelled": cancelled}
 
 
+def _plain(markdown: str) -> str:
+    """Markdown as the reader shows it: link targets, heading marks and bold marks
+    dropped, since the reader prints the text as it is."""
+    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", markdown)
+    text = re.sub(r"^#+\s*", "", text, flags=re.MULTILINE)
+    return text.replace("**", "")
+
+
 def license_text(license_id: str) -> Optional[Dict[str, str]]:
     info = LICENSE_TEXTS.get(license_id)
     if not info:
         return None
     path = Path(get_config().project_root) / info.get("dir", "licenses") / info["file"]
     try:
-        return {"title": info["title"], "url": info["url"], "text": path.read_text(encoding="utf-8")}
+        text = path.read_text(encoding="utf-8")
+        return {"title": info["title"], "url": info["url"], "text": _plain(text) if info.get("markdown") else text}
     except OSError:
         return None

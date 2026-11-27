@@ -704,6 +704,16 @@ def test_every_license_text_is_there():
     assert next(iter(starter.LICENSE_TEXTS)) == "fragmenta"   # the reader opens on Fragmenta's own terms
 
 
+def test_fragmenta_terms_read_as_plain_text():
+    """The reader prints text as it is, so no Markdown marks may reach it."""
+    with Env():
+        text = starter.license_text("fragmenta")["text"]
+    assert text.startswith("Fragmenta Terms\n")
+    assert "GNU Affero General Public License v3.0. You may use" in text
+    for mark in ("](", "[", "#", "**"):
+        assert mark not in text, mark
+
+
 def test_only_listed_texts_can_be_read():
     for bad in ("../LICENSE", "../../etc/passwd", "community/../../x", ""):
         assert starter.license_text(bad) is None, bad
