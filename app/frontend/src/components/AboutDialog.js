@@ -51,7 +51,6 @@ export function AboutPanel({
     isOpeningDocumentation,
     update,
     onShowUpdate,
-    onUninstall,
 }) {
     const us = update && update.status;
     const showUpdates = Boolean(us && us.disabled_reason !== 'hf_space');
@@ -84,7 +83,7 @@ export function AboutPanel({
                 </Box>
             </Box>
                 <Typography variant="body2" sx={appStyles.infoDialogIntro}>
-                    Fragmenta is an open source, local-first suit to prepare datasets, train, generate and perform with text-to-audio diffusion models.
+                    Fragmenta is an open source, local-first suite to prepare datasets, train, generate and perform with text-to-audio diffusion models.
                     Made by the composer and researcher{' '}
                     <Typography component="a" href="https://www.misaghazimi.com" target="_blank" rel="noopener noreferrer"
                         sx={{ font: 'inherit', color: 'primary.dark', textDecoration: 'underline' }}>
@@ -167,24 +166,6 @@ export function AboutPanel({
                                 </Button>
                             </Box>
                         )}
-                    </Box>
-                )}
-
-                {/* Only the installed app can remove itself (SettingsDialog asks). */}
-                {onUninstall && (
-                    <Box sx={{ mt: 3 }}>
-                        <SectionLabel>Uninstall</SectionLabel>
-                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
-                            Removes the app and its packages. You choose what happens to your models, projects and audio.
-                        </Typography>
-                        <Button size="small" variant="contained" color="error" onClick={onUninstall}
-                            sx={(t) => ({
-                                backgroundColor: t.palette.error.main,
-                                color: '#FFFFFF',
-                                '&:hover': { backgroundColor: t.palette.fragmenta.errorLo },
-                            })}>
-                            Uninstall Fragmenta…
-                        </Button>
                     </Box>
                 )}
 

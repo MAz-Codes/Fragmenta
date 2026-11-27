@@ -11,7 +11,7 @@ import {
     Tabs,
     Typography,
 } from '@mui/material';
-import { Info as InfoIcon, Volume2 as AudioIcon, Piano as MidiIcon, FolderInput as ImportIcon, Scale as LicensesIcon } from 'lucide-react';
+import { Info as InfoIcon, Volume2 as AudioIcon, Piano as MidiIcon, FolderInput as ImportIcon, Scale as LicensesIcon, Trash2 as UninstallIcon } from 'lucide-react';
 import { AboutPanel } from './AboutDialog';
 import ImportPanel from './ImportPanel';
 import LicensesPanel from './LicensesPanel';
@@ -140,7 +140,8 @@ export default function SettingsDialog({ open, onClose, aboutProps, showImport =
                         <Tabs
                             orientation="vertical"
                             value={tab}
-                            onChange={(_, v) => setTab(v)}
+                            // Uninstall sits in the list but opens its dialog instead of a page.
+                            onChange={(_, v) => (v === 'uninstall' ? setUninstalling(true) : setTab(v))}
                             sx={appStyles.navigationTabs(false, false)}
                         >
                             <Tab icon={<InfoIcon size={20} />} iconPosition="start" label="About" />
@@ -148,14 +149,16 @@ export default function SettingsDialog({ open, onClose, aboutProps, showImport =
                             <Tab icon={<MidiIcon size={20} />} iconPosition="start" label="MIDI" />
                             {showImport && <Tab icon={<ImportIcon size={20} />} iconPosition="start" label="Import" />}
                             <Tab icon={<LicensesIcon size={20} />} iconPosition="start" label="Licenses" />
+                            {canUninstall && (
+                                <Tab value="uninstall" icon={<UninstallIcon size={20} />} iconPosition="start"
+                                    label="Uninstall" sx={{ '&&': { color: 'error.main' } }} />
+                            )}
                         </Tabs>
                     </Box>
                 </Box>
                 <UninstallDialog open={uninstalling} onClose={() => setUninstalling(false)} />
                 <Box sx={{ flex: 1, minWidth: 0, height: '100%', overflowY: 'auto', pr: 0.5 }}>
-                    {tab === 0 && (
-                        <AboutPanel {...aboutProps} onUninstall={canUninstall ? () => setUninstalling(true) : undefined} />
-                    )}
+                    {tab === 0 && <AboutPanel {...aboutProps} />}
                     {tab === 1 && <AudioSettingsPanel open={open} />}
                     {tab === 2 && <MidiSettingsPanel open={open} />}
                     {tab === 3 && showImport && <ImportPanel />}
