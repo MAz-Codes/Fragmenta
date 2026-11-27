@@ -106,6 +106,7 @@ export const TIPS = {
         discardChanges: 'Delete unsaved changes — reverts to the last created dataset (removes any audio added since)',
         saveDraft: "Save a draft — persists across app restarts but isn't the SA3 sidecar form",
         createDataset: 'Create Dataset — writes the .txt sidecars (overwrites the previous dataset)',
+        importAnnotations: 'Bring in descriptions from a file that came with your audio: a CSV or TSV with a file-name column and a description column, or JSON. You see what matches before anything changes.',
         injectText: 'Text to splice into many annotations at once — a shared detail like "recorded at 120bpm" or a mic note. Press Enter or hit Inject. Repeat as often as you like; each pass keeps what the last one wrote.',
         injectMode: 'Where the injected text lands. Append puts it after the existing annotation, Prepend before it, Replace discards the existing annotation entirely. Empty annotations just get the bare text, with no stray comma.',
         injectScope: 'Which clips get the text — every clip in the project, or only the ones ticked in the table. Switches to Selected automatically as soon as you tick something.',

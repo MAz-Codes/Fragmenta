@@ -57,7 +57,7 @@ def _app() -> Optional[Path]:
         return app if app.suffix == ".app" and (app / "Contents" / "Info.plist").is_file() else None
     if sys.platform == "win32":
         return bundle if (bundle / "fragmenta.exe").is_file() and any(bundle.glob("unins*.exe")) else None
-    appimage = os.environ.get("APPIMAGE")
+    appimage = os.environ.get("FRAGMENTA_APPIMAGE")  # set by AppRun
     if appimage:
         return Path(appimage) if Path(appimage).is_file() else None
     return bundle if (bundle / "AppRun").is_file() else None  # the unpacked tarball

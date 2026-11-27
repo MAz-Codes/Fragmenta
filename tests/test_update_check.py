@@ -218,6 +218,29 @@ w = uc.whats_new()
 chk("after an upgrade: shows once with bundled highlights", w["show"] and w["highlights"] == ["First thing wrapped line", "Second thing"], w)
 chk("second call: not again", not uc.whats_new()["show"])
 
+print("=== installed app: which download ===")
+from unittest import mock  # noqa: E402
+ARTS = {k: {"url": f"{GH}/releases/download/v2.0.0/{name}", "sha256": "a" * 64, "size": 1} for k, name in {
+    "macos-arm64": "Fragmenta-2.0.0-macOS-arm64.dmg", "windows-x64": "Fragmenta-2.0.0-Windows-x64-Setup.exe",
+    "linux-x86_64-appimage": "Fragmenta-2.0.0-Linux-x86_64.AppImage",
+    "linux-x86_64-tar": "Fragmenta-2.0.0-Linux-x86_64.tar.gz"}.items()}
+CHANNEL[0] = "packaged"
+s = run(manifest("2.0.0", artifacts=ARTS))
+chk("installed app meets a major version → still install over, Download offered",
+    s["upgrade_kind"] == "in_place" and "install it over" in s["instructions"] and s["download_available"])
+for plat, env, want in (("darwin", {}, ".dmg"), ("win32", {}, "Setup.exe"),
+                        ("linux", {"FRAGMENTA_APPIMAGE": "/x/Fragmenta.AppImage"}, ".AppImage"),
+                        ("linux", {"APPIMAGE": "/x/SomeOtherApp.AppImage"}, ".tar.gz")):
+    with mock.patch.object(uc.sys, "platform", plat), mock.patch.dict(os.environ, {"FRAGMENTA_APPIMAGE": "", **env}):
+        url = uc.resolve_url("download")
+    chk(f"{plat} {list(env) or ''} → Download opens the {want}", bool(url) and url.endswith(want), url)
+s = run(manifest("2.0.0"))
+chk("no file for this system → Download opens the release page",
+    s["download_available"] and uc.resolve_url("download") == f"{GH}/releases/tag/v2.0.0")
+CHANNEL[0] = "source-git"
+run(manifest("2.0.0", artifacts=ARTS))
+chk("source install → Download opens the release page, not a file", uc.resolve_url("download") == f"{GH}/releases/tag/v2.0.0")
+
 print("=== HTTP routes ===")
 from app.backend.app import app  # noqa: E402
 c = app.test_client()

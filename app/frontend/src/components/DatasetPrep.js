@@ -59,12 +59,14 @@ import {
     Activity as HealthIcon,
     X as CloseIcon,
     TextCursorInput,
+    FileText as FileTextIcon,
     Undo2,
     Tags as TagsIcon,
 } from 'lucide-react';
 import api from '../api';
 import PreEncodeProgress from './PreEncodeProgress';
 import RailSection from './RailSection';
+import AnnotationImportDialog, { ANNOTATION_FILE_TYPES } from './AnnotationImportDialog';
 import { extractError } from '../utils/errors';
 import { paintWave } from '../utils/performanceAudio';
 import { appStyles, datasetStyles, waveColor } from '../theme';
@@ -93,6 +95,7 @@ export default function DatasetPrep({ onOpenCheckpointManager, isDocker = false 
     const [loadOpen, setLoadOpen] = useState(false);
     const [ingestOpen, setIngestOpen] = useState(false);
     const [sliceTarget, setSliceTarget] = useState(null);  // file_name or null
+    const [annotationFile, setAnnotationFile] = useState(null);  // File being imported, or null
     // Single confirm-dialog state powering destructive actions. Mirrors the
     // Free GPU / Start Fresh confirm style from App.js — replaces the
     // browser-native window.confirm() prompts so the UX is consistent.
@@ -597,6 +600,16 @@ export default function DatasetPrep({ onOpenCheckpointManager, isDocker = false 
         });
     }
 
+    async function handleAnnotationsImported(data) {
+        setAnnotationFile(null);
+        if (project) await refreshProject(project.name);
+        const n = data.updated;
+        setNotice({
+            severity: 'success',
+            message: `Imported annotations for ${n} clip${n === 1 ? '' : 's'} — buffered until you Save or Create Dataset. Undo takes them back.`,
+        });
+    }
+
     async function handleUndoInject() {
         if (!project) return;
         setError('');
@@ -860,6 +873,7 @@ export default function DatasetPrep({ onOpenCheckpointManager, isDocker = false 
                                 onDeselect={clearSelection}
                                 onInject={handleInjectPrompts}
                                 onUndoInject={handleUndoInject}
+                                onImportAnnotations={setAnnotationFile}
                                 onError={(msg) => setError(msg)}
                                 requestConfirm={setConfirm}
                             />
@@ -931,6 +945,13 @@ export default function DatasetPrep({ onOpenCheckpointManager, isDocker = false 
                     trySelectProject(name);
                 }}
                 onDeleteProject={handleDeleteProject}
+            />
+
+            <AnnotationImportDialog
+                file={annotationFile}
+                projectName={project?.name}
+                onClose={() => setAnnotationFile(null)}
+                onImported={handleAnnotationsImported}
             />
 
             <IngestDialog
@@ -1224,9 +1245,11 @@ function InspectorRail({
     onDeselect,
     onInject,
     onUndoInject,
+    onImportAnnotations,
     onError,
     requestConfirm,
 }) {
+    const importInputRef = useRef(null);
     const selectedCount = selectedFiles.size;
     const clipCount = project.clips.length;
 
@@ -1313,6 +1336,34 @@ function InspectorRail({
                 )}
             </RailSection>
 
+
+            <RailSection title="Import annotations" icon={<FileTextIcon size={15} />}>
+                <Tooltip title={TIPS.dataset.importAnnotations}>
+                    <span style={{ display: 'flex' }}>
+                        <input
+                            ref={importInputRef}
+                            type="file"
+                            accept={ANNOTATION_FILE_TYPES}
+                            style={{ display: 'none' }}
+                            onChange={(e) => {
+                                const picked = e.target.files && e.target.files[0];
+                                e.target.value = '';
+                                if (picked) onImportAnnotations(picked);
+                            }}
+                        />
+                        <Button
+                            variant="outlined"
+                            size="medium"
+                            fullWidth
+                            startIcon={<FileTextIcon size={16} />}
+                            onClick={() => importInputRef.current && importInputRef.current.click()}
+                            disabled={annotateBusy || clipCount === 0}
+                        >
+                            Choose a file…
+                        </Button>
+                    </span>
+                </Tooltip>
+            </RailSection>
 
             <RailSection title="Inject text" icon={<TextCursorInput size={15} />}>
                 <PromptInjector

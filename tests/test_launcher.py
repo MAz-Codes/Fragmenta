@@ -104,7 +104,7 @@ def kinds(run):
 # --- preflight ---------------------------------------------------------------
 
 def report(up_to_date=False, venv_exists=False, free=500.0, hosts=HOSTS_UP, gpu=None, lock=True,
-           packaged=False, os_problem=None, full=False):
+           packaged=False, os_problem=None, full=False, alsa_missing=False):
     with tempfile.TemporaryDirectory() as tmp:
         data = Path(tmp)
         venv = data / "venv"
@@ -122,6 +122,7 @@ def report(up_to_date=False, venv_exists=False, free=500.0, hosts=HOSTS_UP, gpu=
                 mock.patch.object(install, "_free_gb", return_value=free), \
                 mock.patch.object(install, "_os_problem", return_value=os_problem), \
                 mock.patch.object(install, "_reachable_hosts", reach), \
+                mock.patch.object(install, "_alsa_missing", return_value=alsa_missing), \
                 mock.patch.object(install, "_nvidia_gpu", nvidia):
             result = install.preflight(full=full)
         result["_slow_checks"] = reach.called or nvidia.called
@@ -173,6 +174,12 @@ def test_one_host_down_warns_and_names_it():
 def test_old_nvidia_driver_warns():
     r = report(gpu=("RTX", "535.104.05"))
     assert r["ok"] and "535.104.05" in r["warnings"][0] and r["system"]["driver"] == "535.104.05", r
+
+
+def test_missing_alsa_library_warns_about_midi():
+    r = report(alsa_missing=True)
+    assert r["ok"] and any("MIDI" in w for w in r["warnings"]), r
+    assert not report()["warnings"]
 
 
 def test_current_nvidia_driver_says_nothing():

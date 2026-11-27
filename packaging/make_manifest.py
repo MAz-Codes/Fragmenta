@@ -33,7 +33,9 @@ ARTIFACT_KEYS = ("macos-arm64", "windows-x64", "linux-x86_64-appimage", "linux-x
 
 def changelog_highlights(version: str) -> list:
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    m = re.search(rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## \[|\Z)", text, re.M | re.S)
+    m = None
+    for heading in dict.fromkeys((version, version.split("-")[0])):   # 2.0.0-rc.1 reads [2.0.0]
+        m = m or re.search(rf"^## \[{re.escape(heading)}\][^\n]*\n(.*?)(?=^## \[|\Z)", text, re.M | re.S)
     if not m:
         raise SystemExit(f"CHANGELOG.md has no '## [{version}]' section")
     bullets = []

@@ -51,6 +51,12 @@ cat > "$APPDIR/AppRun" <<'APPRUN'
 #!/bin/sh
 HERE="$(dirname "$(readlink -f "$0")")"
 export FRAGMENTA_BUNDLE="$HERE"
+# The AppImage file, only when this copy runs from it. $APPIMAGE alone can't say:
+# a terminal opened from another AppImage app passes its own on.
+unset FRAGMENTA_APPIMAGE
+if [ -n "$APPIMAGE" ] && [ -n "$APPDIR" ] && [ "$(readlink -f "$APPDIR")" = "$HERE" ]; then
+    export FRAGMENTA_APPIMAGE="$APPIMAGE"
+fi
 exec "$HERE/runtime/python/bin/python3" -I "$HERE/payload/launcher.py" "$@"
 APPRUN
 chmod +x "$APPDIR/AppRun"

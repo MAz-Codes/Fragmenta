@@ -3370,6 +3370,53 @@ def inject_clip_prompts_route(name):
     return jsonify({**result, 'project': get_project(name)})
 
 
+@app.route('/api/projects/<name>/annotations/import', methods=['POST'])
+def import_annotations_route(name):
+    """Fill clips' prompts from a metadata file (CSV, TSV, JSON, JSON Lines).
+
+    Multipart: file, plus optional file_column, text_column, extra_columns
+    (JSON list), mode (empty | replace | append) and apply ("1"). Without
+    apply it only reports what would happen, with the columns it guessed.
+    Applying is in-memory and one Undo step, like a bulk injection.
+    """
+    from app.backend.data import annotation_import as ai
+    from app.backend.data.projects import clip_prompts, set_clip_prompts, get_project
+    upload = request.files.get('file')
+    if upload is None:
+        return jsonify({'error': 'file is required'}), 400
+    form = request.form
+    try:
+        clips = clip_prompts(name)
+        table = ai.parse(upload.read(ai.MAX_BYTES + 1), upload.filename or '')
+        guessed_file, guessed_text = ai.guess_columns(table['columns'], table['rows'], list(clips))
+        file_col = form.get('file_column') or guessed_file
+        text_col = form.get('text_column', guessed_text) or None
+        try:
+            extra = json.loads(form.get('extra_columns') or '[]')
+        except ValueError:
+            extra = []
+        if not isinstance(extra, list):
+            extra = []
+        extra = [str(c) for c in extra]
+        result = ai.plan(table, clips, file_col, text_col, extra, form.get('mode') or 'empty')
+    except FileNotFoundError as exc:
+        return jsonify({'error': str(exc)}), 404
+    except ValueError as exc:   # includes AnnotationFileError
+        return jsonify({'error': str(exc)}), 400
+    except Exception as exc:
+        logger.exception("Annotation import failed for project %s", name)
+        return jsonify({'error': str(exc)}), 500
+    prompts = result.pop('prompts')
+    out = {**result, 'columns': table['columns'], 'file_column': file_col, 'text_column': text_col,
+           'extra_columns': [c for c in extra if c in table['columns']], 'clip_count': len(clips)}
+    if form.get('apply') == '1':
+        applied = set_clip_prompts(name, prompts)
+        logger.info("Annotation import into project=%s: %d clips from %d rows",
+                    name, applied['updated'], result['rows'])
+        out.update({'applied': True, 'updated': applied['updated'], 'project': get_project(name)})
+    return jsonify(out)
+
+
 @app.route('/api/projects/<name>/clips/prompt/undo', methods=['POST'])
 def undo_inject_prompts_route(name):
     """Roll back the most recent bulk injection on this project.

@@ -452,6 +452,19 @@ def _nvidia_gpu() -> tuple[str, str] | None:
         return None
 
 
+def _alsa_missing() -> bool:
+    """Linux only: python-rtmidi needs the system's ALSA library, and its wheel
+    doesn't carry one."""
+    if not sys.platform.startswith("linux"):
+        return False
+    try:
+        import ctypes
+        ctypes.CDLL("libasound.so.2")
+        return False
+    except OSError:
+        return True
+
+
 def preflight(full: bool = False) -> dict:
     """What would stop the app from installing or starting, before anything
     changes. The network and GPU checks only run when an install is due (or
@@ -523,6 +536,10 @@ def preflight(full: bool = False) -> dict:
             if major and major[0] < MIN_NVIDIA_DRIVER:
                 warnings.append(f"Your NVIDIA driver ({gpu[1]}) is older than version {MIN_NVIDIA_DRIVER}. "
                                 "Fragmenta won't use the GPU until it's updated.")
+
+        if _alsa_missing():
+            warnings.append("The ALSA sound library (libasound2, or alsa-lib) isn't installed. "
+                            "MIDI controllers won't work until it is.")
 
     report = {
         "ok": not failures,
