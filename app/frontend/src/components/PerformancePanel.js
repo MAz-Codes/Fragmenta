@@ -1447,7 +1447,8 @@ function PerformancePanelInner({
                         )}
                     </Box>
                     {presetNames.length > 0 && (
-                        <Box sx={{ pb: 0.75, px: 0.75 }}>
+                        // Its own scroll, so Save stays in reach with many presets.
+                        <Box sx={{ pb: 0.75, px: 0.75, maxHeight: 260, overflowY: 'auto' }}>
                             {presetNames.map((name) => (
                                 <MenuItem
                                     key={name}
