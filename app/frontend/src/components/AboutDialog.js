@@ -170,15 +170,19 @@ export function AboutPanel({
                     </Box>
                 )}
 
-                {/* Only the installed app can remove itself (SettingsDialog asks);
-                    the red is in the dialog this opens, where the choice is made. */}
+                {/* Only the installed app can remove itself (SettingsDialog asks). */}
                 {onUninstall && (
                     <Box sx={{ mt: 3 }}>
                         <SectionLabel>Uninstall</SectionLabel>
                         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
                             Removes the app and its packages. You choose what happens to your models, projects and audio.
                         </Typography>
-                        <Button size="small" variant="outlined" onClick={onUninstall}>
+                        <Button size="small" variant="contained" color="error" onClick={onUninstall}
+                            sx={(t) => ({
+                                backgroundColor: t.palette.error.main,
+                                color: '#FFFFFF',
+                                '&:hover': { backgroundColor: t.palette.fragmenta.errorLo },
+                            })}>
                             Uninstall Fragmenta…
                         </Button>
                     </Box>
