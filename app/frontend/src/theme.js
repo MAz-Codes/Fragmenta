@@ -664,7 +664,9 @@ let theme = createTheme({
                 paper: {
                     border: `1px solid ${DARK.divider}`,
                     borderRadius: 20,
-                    overflow: 'hidden',
+                    // A list taller than the window scrolls instead of being cut off.
+                    overflowX: 'hidden',
+                    overflowY: 'auto',
                 },
             },
         },
@@ -674,7 +676,9 @@ let theme = createTheme({
                 paper: {
                     border: `1px solid ${DARK.divider}`,
                     borderRadius: 20,
-                    overflow: 'hidden',
+                    // A list taller than the window scrolls instead of being cut off.
+                    overflowX: 'hidden',
+                    overflowY: 'auto',
                 },
             },
         },
@@ -1275,13 +1279,13 @@ function makePaletteTheme(LIGHT) {
             MuiPopover: {
                 defaultProps: { disableScrollLock: true },
                 styleOverrides: {
-                    paper: { border: 'none', borderRadius: 24, overflow: 'hidden', boxShadow: LIGHT.shadowRaised },
+                    paper: { border: 'none', borderRadius: 24, overflowX: 'hidden', overflowY: 'auto', boxShadow: LIGHT.shadowRaised },
                 },
             },
             MuiMenu: {
                 defaultProps: { disableScrollLock: true },
                 styleOverrides: {
-                    paper: { border: 'none', borderRadius: 24, overflow: 'hidden', boxShadow: LIGHT.shadowRaised, backgroundColor: LIGHT.surface },
+                    paper: { border: 'none', borderRadius: 24, overflowX: 'hidden', overflowY: 'auto', boxShadow: LIGHT.shadowRaised, backgroundColor: LIGHT.surface },
                     // Inset so the rounded items sit inside the 24 px paper.
                     list: { padding: 6, display: 'flex', flexDirection: 'column', gap: 2 },
                 },
