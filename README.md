@@ -28,12 +28,14 @@
 
 **Bend the latent space with your own sound: the complete open-source text-to-audio pipeline for musicians.**
 
+**[Download](#download-the-app)** · [Run from source](#run-the-app-locally) · [Usage](#usage) · [Troubleshooting](#troubleshooting) · [License](#license)
+
 </div>
 
 Fragmenta is an open-source app that brings the complete generative AI text-to-audio pipeline to musicians: intuitive dataset creation, LoRA training, generation, audio editing, and live performance. After the initial setup it runs offline, and your data stays on your computer.
 
 Built on [Stable Audio 3](https://github.com/Stability-AI/stable-audio-3), Fragmenta is designed for all musicians, and especially for experimental music and sonic arts practitioners, giving them the ability to shape the latent space with their own audio and musical data, no coding required. It reflects the small-data, model-bending, and artist-first approaches to AI that are central to my [PhD research](https://www.misaghazimi.com/fragmenta). 
-> **Compatibility:** The beta version's engine has been removed; if you need it, use the [`v0.1.x-legacy`](https://github.com/MAz-Codes/fragmenta/releases) tag. 
+
 ---
 
 ## Features
@@ -47,7 +49,7 @@ Built on [Stable Audio 3](https://github.com/Stability-AI/stable-audio-3), Fragm
 - **Text-to-audio generation:** variable-length clips (up to 120s small / 380s medium), with CFG scale, inference steps, seed control, and a multi-LoRA stack
 - **Audio editing:** style transfer, region inpainting and clip extension, under Edit existing on the Generation page
 - **Checkpoint Manager:** pick and download individual SA3 checkpoints (Small Music/SFX, Medium, and the matching `*-base` models) with per-item progress and hardware-compatibility hints
-- **Performance Mode:** a 4-channel live sampler: per-channel effects (gain, pan, filter, delay, reverb), master dBFS metering, bars-mode generation, launch quantization (standalone or via **Ableton Link**), persistent sessions, named presets, and MIDI learn (see [Performance Mode](#4-performance))
+- **Performance Mode:** a 4-channel live sampler: per-channel effects (gain, pan, filter, delay, reverb), master dBFS metering, bars-mode generation, launch quantization (standalone or via **Ableton Link**), persistent sessions, named presets, and MIDI learn (see [Performance Mode](#5-performance))
 - **Real-time GPU memory monitoring**
 - **Import from an older Fragmenta folder:** bring over models, LoRAs, projects, generated audio and your CLAP vocabulary from Settings → Import
 
@@ -57,7 +59,7 @@ Built on [Stable Audio 3](https://github.com/Stability-AI/stable-audio-3), Fragm
 
 ## Before You Start
 
-Works on Windows, macOS, and Linux. **Small** Music/SFX models run on CPU, Apple Silicon, or GPU; **Medium** needs an NVIDIA GPU or Apple Silicon. After a one-time model download everything runs offline and on-device. The in-app **Checkpoint Manager** handles the downloads (see [Download Models](#0-download-models)).
+Works on Windows, macOS, and Linux. **Small** Music/SFX models run on CPU, Apple Silicon, or GPU; **Medium** needs an NVIDIA GPU or Apple Silicon. After a one-time model download everything runs offline and on-device. The in-app **Checkpoint Manager** handles the downloads (see [Download Models](#1-download-models)).
 
 ---
 
@@ -111,7 +113,7 @@ Install [Python 3.14](https://www.python.org/downloads/) if you don't have it, t
 
 ## Usage
 
-### 0. Download Models
+### 1. Download Models
 
 With no model installed, Fragmenta offers one to download when it opens. For the others, use the Checkpoint Manager. The **Base** models (e.g. Small - Music (Base)) need no account, and on Apple Silicon neither do the MLX models.
 
@@ -120,7 +122,7 @@ With no model installed, Fragmenta offers one to download when it opens. For the
 > 2. Create a classic **Read** token and copy it into Fragmenta.
 >
 
-### 1. Dataset
+### 2. Dataset
 <img src="docs/Dataset.png" width="100%" alt="Dataset Workbench">
 
 Datasets are built in the **Dataset Workbench** (the *Dataset* tab), an in-app workspace that takes you from raw audio to a captioned, training-ready dataset without spreadsheets or leaving the app. Everything is scoped to a **project**: a folder of audio clips and their text prompts.
@@ -144,7 +146,7 @@ The finished project shows up directly in the Training tab, with no export step.
 
 
 
-### 2. Train
+### 3. Train
 <img src="docs/Training.png" width="100%" alt="Training">
 
 Training produces a **LoRA adapter** against a `*-base` checkpoint (`sa3-small-music-base`, `sa3-small-sfx-base`, or `sa3-medium-base`).
@@ -158,7 +160,7 @@ Pick a project from the Dataset Workbench, choose an **adapter type** (`dora-row
 
 
 
-### 3. Generate
+### 4. Generate
 <img src="docs/Generation.png" width="100%" alt="Generate">
 
 Use base or distilled models to generate audio from text prompts, up to 120 s on the Small models, 380 s on Medium. If you've trained a LoRA, pick one and dial in a multiplier to control how strongly the adapter biases the output.
@@ -177,7 +179,7 @@ Switch from Create to Edit existing and drop in a clip, or drag a fragment's nam
 
 
 
-### 4. Performance
+### 5. Performance
 <img src="docs/Performance.png" width="100%" alt="Performance Mode">
 
 This is a 4-channel diffusion sampler designed for live performance use. Each channel has its own prompt, generated clip, transport, and effect chain.
@@ -225,6 +227,9 @@ How long Fragmenta takes to make one clip of each length, in seconds: sampling p
 
 *Small* means Small - Music or Small - SFX, which run at the same speed and go up to 120 s. *Medium* goes up to 380 s and needs an NVIDIA GPU or Apple Silicon. The fast models use 8 steps; the Base models were timed at their default of 50 steps and at 250.
 
+<details>
+<summary>NVIDIA RTX 5080, Apple M1, CPU only</summary>
+
 ### NVIDIA RTX 5080
 
 | Model | Steps | 10 s | 30 s | 60 s | 120 s | 250 s | 380 s |
@@ -254,9 +259,14 @@ How long Fragmenta takes to make one clip of each length, in seconds: sampling p
 | Small (Base) | 50 | 40.0 | 74.6 | 139.1 | 277.0 |
 | Small (Base) | 250 | 197.4 | 402.9 | 691.5 | 1301.3 |
 
+</details>
+
 ---
 
 ## Project Structure
+
+<details>
+<summary>Folder layout</summary>
 
 ```
 fragmenta/
@@ -281,6 +291,8 @@ fragmenta/
 └── start.py                # Starts the backend + desktop window (run by install.py --launch)
 ```
 
+</details>
+
 ---
 
 ## Troubleshooting
@@ -293,6 +305,8 @@ fragmenta/
 | Performance panel feels stuck or its state is wrong | Open the preset menu and click **Restore defaults** |
 | Multi-channel audio in Performance mode (macOS) | The native macOS window can't route audio to separate output devices. Open Fragmenta in your browser instead: [http://localhost:5001](http://localhost:5001) |
 | Import errors | Verify Python 3.14 is installed. Other versions are not supported. [Download Python 3.14](https://www.python.org/downloads/). The installer rebuilds a `venv/` made with another Python by itself; if errors persist, delete `venv/` and rerun. |
+
+**Compatibility:** The beta version's engine has been removed; if you need it, use the [`v0.1.x-legacy`](https://github.com/MAz-Codes/fragmenta/releases) tag.
 
 ---
 
@@ -337,6 +351,18 @@ Before proposing a substantial change, please read the [contribution guidelines]
 ---
 
 
+## Privacy and Transparency
+
+### Update Notices
+
+Fragmenta asks GitHub once a day whether a newer version exists and shows a small notice if there is one. Nothing personal is sent, just a plain request with no identifiers, and nothing is downloaded or installed automatically. Turn it off in About, or start Fragmenta with `FRAGMENTA_NO_UPDATE_CHECK=1`.
+
+### AI-Generated Output
+
+Audio made with Fragmenta is AI-generated. To meet the EU AI Act's transparency rules (Art. 50), every generated file and every saved performance recording carries machine-readable metadata saying so (WAV INFO tags with the IPTC digital source type; check with `ffprobe <file>`). They also carry a signed record (C2PA Content Credentials), made on your computer, that shows whether the audio or tags have changed since. Please keep these marks when you share the files. Details, limits and why there is no audio watermark: [docs/AI_TRANSPARENCY.md](docs/AI_TRANSPARENCY.md).
+
+---
+
 ## License
 
 Copyright 2025-2026 Misagh Azimi
@@ -351,14 +377,6 @@ Licensed under the **GNU Affero General Public License v3.0**. See [LICENSE](LIC
 Fragmenta is provided as is, without warranty. See [Terms](TERMS.md).
 
 If you want to use Fragmenta under different terms (e.g. embedded in a closed-source commercial product), please reach out. As the sole copyright holder I'm open to discussing alternative licensing.
-
-### Update Notices
-
-Fragmenta asks GitHub once a day whether a newer version exists and shows a small notice if there is one. Nothing personal is sent, just a plain request with no identifiers, and nothing is downloaded or installed automatically. Turn it off in About, or start Fragmenta with `FRAGMENTA_NO_UPDATE_CHECK=1`.
-
-### AI-Generated Output
-
-Audio made with Fragmenta is AI-generated. To meet the EU AI Act's transparency rules (Art. 50), every generated file and every saved performance recording carries machine-readable metadata saying so (WAV INFO tags with the IPTC digital source type; check with `ffprobe <file>`). They also carry a signed record (C2PA Content Credentials), made on your computer, that shows whether the audio or tags have changed since. Please keep these marks when you share the files. Details, limits and why there is no audio watermark: [docs/AI_TRANSPARENCY.md](docs/AI_TRANSPARENCY.md).
 
 ### Third-Party Software
 
