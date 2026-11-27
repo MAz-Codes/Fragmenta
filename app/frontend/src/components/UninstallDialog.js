@@ -78,6 +78,11 @@ export default function UninstallDialog({ open, onClose }) {
                                 They stay in {plan.data_dir}
                             </Typography>
                         )}
+                        {plan && !keep && (
+                            <Typography variant="caption" color="error.main" component="div" sx={{ ml: 4 }}>
+                                Your models, projects and outputs{sized ? ` (${fmtGb(plan.yours_bytes)})` : ''} will be deleted too.
+                            </Typography>
+                        )}
                     </>
                 )}
                 {error && <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>}
