@@ -15,6 +15,7 @@ import { Info as InfoIcon, Volume2 as AudioIcon, Piano as MidiIcon, FolderInput 
 import { AboutPanel } from './AboutDialog';
 import ImportPanel from './ImportPanel';
 import LicensesPanel from './LicensesPanel';
+import { SectionLabel, SettingsPage } from './SettingsPage';
 import MidiSettingsPanel from './MidiSettingsPanel';
 import UninstallDialog from './UninstallDialog';
 import { useAudioSettings } from './AudioSettingsContext';
@@ -43,16 +44,20 @@ function AudioSettingsPanel({ open }) {
 
     if (!api) {
         return (
-            <Typography variant="body2" color="text.secondary">
-                Audio output is set up once the Performance engine has started.
-            </Typography>
+            <SettingsPage title="Audio">
+                <Typography variant="body2" color="text.secondary">
+                    Audio output is set up once the Performance engine has started.
+                </Typography>
+            </SettingsPage>
         );
     }
     if (!api.supported) {
         return (
-            <Typography variant="body2" color="text.secondary">
-                Choosing an output device needs a Chromium-based engine; audio plays on the system device.
-            </Typography>
+            <SettingsPage title="Audio">
+                <Typography variant="body2" color="text.secondary">
+                    Choosing an output device needs a Chromium-based engine; audio plays on the system device.
+                </Typography>
+            </SettingsPage>
         );
     }
     // Without a media permission the browser lists the system device with an
@@ -62,10 +67,8 @@ function AudioSettingsPanel({ open }) {
         && d.deviceId !== 'default' && d.deviceId !== 'communications');
     const known = api.deviceId === '' || devices.some((d) => d.deviceId === api.deviceId);
     return (
-        <Box>
-            <Typography component="div" sx={[appStyles.fieldCaps, { mb: 0.75 }]}>
-                Output device
-            </Typography>
+        <SettingsPage title="Audio">
+            <SectionLabel>Output device</SectionLabel>
             <Select
                 fullWidth
                 size="small"
@@ -91,7 +94,7 @@ function AudioSettingsPanel({ open }) {
                     ? "The Mac's output until Fragmenta closes. Main and cue pairs: master strip."
                     : 'Main and cue channel pairs are chosen on the Performance master strip.'}
             </Typography>
-        </Box>
+        </SettingsPage>
     );
 }
 
@@ -127,7 +130,7 @@ export default function SettingsDialog({ open, onClose, aboutProps, showImport =
             PaperProps={{ sx: { height: 'min(660px, calc(100vh - 64px))' } }}
         >
             <DialogContent sx={{ display: 'flex', gap: 3, pt: 3, overflow: 'hidden' }}>
-                <Box sx={{ flexShrink: 0, width: 200, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+                <Box sx={{ flexShrink: 0, width: 200 }}>
                     {/* The same card and tabs as the app's left sidebar. */}
                     <Box sx={(t) => ({
                         borderRadius: '24px',
@@ -147,25 +150,12 @@ export default function SettingsDialog({ open, onClose, aboutProps, showImport =
                             <Tab icon={<LicensesIcon size={20} />} iconPosition="start" label="Licenses" />
                         </Tabs>
                     </Box>
-                    {canUninstall && (
-                        <Button variant="contained" color="error"
-                            onClick={() => setUninstalling(true)}
-                            sx={(t) => ({
-                                alignSelf: 'center',
-                                minHeight: 44,
-                                px: 2.5,
-                                fontWeight: 600,
-                                backgroundColor: t.palette.error.main,
-                                color: '#FFFFFF',
-                                '&:hover': { backgroundColor: t.palette.fragmenta.errorLo },
-                            })}>
-                            Uninstall Fragmenta
-                        </Button>
-                    )}
                 </Box>
                 <UninstallDialog open={uninstalling} onClose={() => setUninstalling(false)} />
                 <Box sx={{ flex: 1, minWidth: 0, height: '100%', overflowY: 'auto', pr: 0.5 }}>
-                    {tab === 0 && <AboutPanel {...aboutProps} />}
+                    {tab === 0 && (
+                        <AboutPanel {...aboutProps} onUninstall={canUninstall ? () => setUninstalling(true) : undefined} />
+                    )}
                     {tab === 1 && <AudioSettingsPanel open={open} />}
                     {tab === 2 && <MidiSettingsPanel open={open} />}
                     {tab === 3 && showImport && <ImportPanel />}
