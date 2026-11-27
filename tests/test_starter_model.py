@@ -704,14 +704,17 @@ def test_every_license_text_is_there():
     assert next(iter(starter.LICENSE_TEXTS)) == "fragmenta"   # the reader opens on Fragmenta's own terms
 
 
-def test_fragmenta_terms_read_as_plain_text():
+def test_texts_read_as_plain_text():
     """The reader prints text as it is, so no Markdown marks may reach it."""
     with Env():
-        text = starter.license_text("fragmenta")["text"]
-    assert text.startswith("Fragmenta Terms\n")
-    assert "GNU Affero General Public License v3.0. You may use" in text
-    for mark in ("](", "[", "#", "**"):
-        assert mark not in text, mark
+        texts = {license_id: starter.license_text(license_id)["text"] for license_id in starter.LICENSE_TEXTS}
+    assert texts["fragmenta"].startswith("Fragmenta Terms\n")
+    assert "GNU Affero General Public License v3.0. You may use" in texts["fragmenta"]
+    assert "Gemma 4 license (https://ai.google.dev/gemma/apache_2)" in texts["gemma"]
+    for license_id, text in texts.items():
+        for mark in ("](", "**"):
+            assert mark not in text, (license_id, mark)
+        assert not any(line.lstrip().startswith(("#", "* ")) for line in text.splitlines()), license_id
 
 
 def test_only_listed_texts_can_be_read():

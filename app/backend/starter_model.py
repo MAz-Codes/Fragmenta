@@ -32,7 +32,6 @@ LICENSE_TEXTS: Dict[str, Dict[str, str]] = {
         "tab": "Fragmenta Terms",
         "file": "TERMS.md",
         "dir": "",  # beside LICENSE, not in licenses/
-        "markdown": True,  # ours, written for GitHub: shown as plain text in the app
         "url": "https://github.com/MAz-Codes/Fragmenta/blob/main/TERMS.md",
     },
     "community": {
@@ -252,10 +251,20 @@ def cancel(manager: Any) -> Dict[str, Any]:
 
 
 def _plain(markdown: str) -> str:
-    """Markdown as the reader shows it: link targets, heading marks and bold marks
-    dropped, since the reader prints the text as it is."""
-    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", markdown)
-    text = re.sub(r"^#+\s*", "", text, flags=re.MULTILINE)
+    """Markdown as the reader shows it. The reader prints text as it is, so link
+    code, heading marks and bold marks would show as stray symbols: a web link
+    keeps its address in brackets, a link to a file in the repo keeps its words."""
+    def link(match: "re.Match") -> str:
+        words, target = match.group(1), match.group(2)
+        if not target.startswith("http"):
+            return words
+        if words.rstrip("/") in (target.rstrip("/"), target.split("://", 1)[-1].rstrip("/")):
+            return target  # the words are the address already
+        return f"{words} ({target})"
+
+    text = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", link, markdown)
+    text = re.sub(r"^(#+|>)\s*", "", text, flags=re.MULTILINE)
+    text = re.sub(r"^(\s*)\*\s+", r"\1- ", text, flags=re.MULTILINE)   # "* item" lists, before bold goes
     return text.replace("**", "")
 
 
@@ -266,6 +275,6 @@ def license_text(license_id: str) -> Optional[Dict[str, str]]:
     path = Path(get_config().project_root) / info.get("dir", "licenses") / info["file"]
     try:
         text = path.read_text(encoding="utf-8")
-        return {"title": info["title"], "url": info["url"], "text": _plain(text) if info.get("markdown") else text}
+        return {"title": info["title"], "url": info["url"], "text": _plain(text)}
     except OSError:
         return None
