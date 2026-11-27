@@ -17,6 +17,7 @@ import Tooltip from './Tooltip';
 import { APP_VERSION } from '../version';
 
 const LICENSES_URL = 'https://github.com/MAz-Codes/Fragmenta/tree/main/licenses';
+const TERMS_URL = 'https://github.com/MAz-Codes/Fragmenta/blob/main/TERMS.md';
 const NOTICE_SX = { display: 'block', fontSize: '0.65rem', lineHeight: 1.5, mt: 0.5 };
 const LINK_SX = { color: 'primary.dark', textDecoration: 'underline', fontSize: '0.65rem' };
 
@@ -192,6 +193,13 @@ export function AboutPanel({
                         <Typography component="a" variant="caption" href="https://ai.google.dev/gemma/terms"
                             target="_blank" rel="noopener noreferrer" sx={LINK_SX}>
                             ai.google.dev/gemma/terms
+                        </Typography>
+                    </Typography>
+                    <Typography variant="caption" color="textSecondary" sx={NOTICE_SX}>
+                        Free software under the AGPL-3.0, provided as is, without warranty ·{' '}
+                        <Typography component="a" variant="caption" href={TERMS_URL}
+                            target="_blank" rel="noopener noreferrer" sx={LINK_SX}>
+                            Terms
                         </Typography>
                     </Typography>
                     <Typography variant="caption" sx={NOTICE_SX}>

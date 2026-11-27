@@ -16,6 +16,8 @@ All notable changes to Fragmenta are listed here. The format follows
   file that came with your audio. You see what matches before anything changes,
   and Undo takes it back. A `.txt` beside an audio file is picked up when you
   add the folder.
+- Terms: a short page (`TERMS.md`) on warranty, responsibility and privacy,
+  agreed to together with the model licenses before the first download.
 - MIDI: use several controllers at once, each with its own channel filter.
   Mappings remember which controller they belong to.
 - Performance channels, presets and MIDI settings are saved as files in the data

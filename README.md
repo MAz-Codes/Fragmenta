@@ -40,7 +40,7 @@ Built on [Stable Audio 3](https://github.com/Stability-AI/stable-audio-3), Fragm
 
 - **Desktop app** with a lightweight `pywebview` window and a pre-built React frontend
 - **Apple Silicon:** Small - Music, Small - SFX and Medium run on MLX, with no account needed and far less memory than PyTorch
-- **No account to start:** with no model installed, Fragmenta offers one to download. Read the licenses, tick to agree, and go
+- **No account to start:** with no model installed, Fragmenta offers one to download. Read the terms and licenses, tick to agree, and go
 - **Bulk auto-annotation:** generate text prompts for your audio files via DSP analysis (Basic) or AI tagging with LAION-CLAP (Rich), with optional user-defined vocabulary
 - **Project-aware LoRA training** with configurable rank, steps, learning rate, batch size, checkpoint frequency, and precision. Trains directly on a Dataset Workbench project
 - **LoRA adapters:** train LoRA, DoRA, or BoRA adapters (plus low-VRAM `-xs` variants) on top of a frozen `*-base` checkpoint for consumer GPUs; stack up to 4 at once with per-slot strength, bypass, and reorder at generation time
@@ -347,6 +347,8 @@ Licensed under the **GNU Affero General Public License v3.0**. See [LICENSE](LIC
 - You can use, study, modify, and redistribute Fragmenta freely.
 - If you distribute Fragmenta (modified or not), or **run a modified version as a hosted/network service**, you must release your source code under the same AGPL-3.0 license.
 - You must keep the copyright notice and attribution.
+
+Fragmenta is provided as is, without warranty. See [Terms](TERMS.md).
 
 If you want to use Fragmenta under different terms (e.g. embedded in a closed-source commercial product), please reach out. As the sole copyright holder I'm open to discussing alternative licensing.
 
