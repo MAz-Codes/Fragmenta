@@ -84,7 +84,7 @@ export function AboutPanel({
                 </Box>
             </Box>
                 <Typography variant="body2" sx={appStyles.infoDialogIntro}>
-                    Fragmenta is an open source, local-first suit to prepare datasets, train, generate and perform with text-to-audio diffusion models.
+                    Fragmenta is an open source, local-first suite to prepare datasets, train, generate and perform with text-to-audio diffusion models.
                     Made by the composer and researcher{' '}
                     <Typography component="a" href="https://www.misaghazimi.com" target="_blank" rel="noopener noreferrer"
                         sx={{ font: 'inherit', color: 'primary.dark', textDecoration: 'underline' }}>
