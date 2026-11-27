@@ -28,7 +28,7 @@ const errorText = (e) => e.response?.data?.error || e.message;
  */
 export default function UninstallDialog({ open, onClose }) {
     const [plan, setPlan] = useState(null);
-    const [keep, setKeep] = useState(true);
+    const [keep, setKeep] = useState(false);
     const [started, setStarted] = useState(false);
     const [error, setError] = useState(null);
 
@@ -36,7 +36,7 @@ export default function UninstallDialog({ open, onClose }) {
         if (!open) return undefined;
         let cancelled = false;
         setPlan(null);
-        setKeep(true);
+        setKeep(false);
         setError(null);
         api.get('/api/uninstall?sizes=1')
             .then(({ data }) => { if (!cancelled) setPlan(data); })
@@ -76,6 +76,11 @@ export default function UninstallDialog({ open, onClose }) {
                             <Typography variant="caption" color="text.secondary" component="div"
                                 sx={{ ml: 4, wordBreak: 'break-all' }}>
                                 They stay in {plan.data_dir}
+                            </Typography>
+                        )}
+                        {plan && !keep && (
+                            <Typography variant="caption" color="error.main" component="div" sx={{ ml: 4 }}>
+                                Your models, projects and outputs{sized ? ` (${fmtGb(plan.yours_bytes)})` : ''} will be deleted too.
                             </Typography>
                         )}
                     </>

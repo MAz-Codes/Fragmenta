@@ -18,6 +18,7 @@ import { useMidi, formatMidi } from './MidiContext';
 import Tooltip from './Tooltip';
 import { TIPS } from '../tooltips';
 import { appStyles, perfTokens, performancePanelStyles as panelStyles } from '../theme';
+import { SettingsPage } from './SettingsPage';
 
 // How often the open tab looks for controllers plugged in or removed.
 const DEVICE_POLL_MS = 3000;
@@ -65,7 +66,7 @@ export default function MidiSettingsPanel({ open = true }) {
     ];
 
     return (
-        <Box>
+        <SettingsPage title="MIDI">
             {!supported && (
                 <Box sx={{ px: 0, pt: 1.25 }}>
                     <Alert severity="warning" sx={{ py: 0.5 }}>
@@ -100,9 +101,8 @@ export default function MidiSettingsPanel({ open = true }) {
                                 px: 1,
                                 py: 1.5,
                                 textAlign: 'center',
-                                fontSize: perfTokens.fontSize.xs,
-                                color: 'text.disabled',
-                                fontStyle: 'italic',
+                                typography: 'caption',
+                                color: 'text.secondary',
                             }}>
                                 No MIDI devices found. Plug one in and it shows up here.
                             </Typography>
@@ -142,7 +142,6 @@ export default function MidiSettingsPanel({ open = true }) {
                                             <Typography sx={{
                                                 fontSize: perfTokens.fontSize.xs,
                                                 color: 'warning.main',
-                                                fontStyle: 'italic',
                                             }}>
                                                 {status}
                                             </Typography>
@@ -249,13 +248,8 @@ export default function MidiSettingsPanel({ open = true }) {
                     }}
                 >
                     {sortedMappings.length === 0 ? (
-                        <Box sx={{ px: 0, py: 1.5, textAlign: 'center' }}>
-                            <Typography sx={{
-                                fontSize: perfTokens.fontSize.xs,
-                                color: 'text.disabled',
-                                fontStyle: 'italic',
-                                lineHeight: 1.4,
-                            }}>
+                        <Box sx={{ px: 1.5, py: 1.5, textAlign: 'center' }}>
+                            <Typography sx={{ typography: 'caption', color: 'text.secondary' }}>
                                 No mappings yet. Enable MIDI mode, click a control,
                                 then move a hardware knob, fader, or button.
                             </Typography>
@@ -313,16 +307,11 @@ export default function MidiSettingsPanel({ open = true }) {
 
             {/* Footer help text. */}
             <Box sx={{ px: 0, pt: 1, pb: 1.25 }}>
-                <Typography sx={{
-                    color: 'text.disabled',
-                    fontSize: perfTokens.fontSize.xs,
-                    fontStyle: 'italic',
-                    lineHeight: 1.4,
-                }}>
+                <Typography sx={{ typography: 'caption', color: 'text.secondary', display: 'block' }}>
                     Pickup ignores the hardware until its position matches the on-screen
                     value. Right-click a control while in MIDI mode to clear its mapping.
                 </Typography>
             </Box>
-        </Box>
+        </SettingsPage>
     );
 }

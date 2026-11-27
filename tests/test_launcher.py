@@ -110,11 +110,13 @@ def report(up_to_date=False, venv_exists=False, free=500.0, hosts=HOSTS_UP, gpu=
         venv = data / "venv"
         if venv_exists:
             venv.mkdir()
+            (venv / "stamp").write_text("an earlier install")
         lock_file = data / "lock.txt"
         lock_file.write_text("x")
         reach = mock.Mock(return_value=hosts)
         nvidia = mock.Mock(return_value=gpu)
-        with mock.patch.multiple(install, DATA_DIR=data, VENV_PATH=venv, LOG_DIR=data / "logs", PACKAGED=packaged), \
+        with mock.patch.multiple(install, DATA_DIR=data, VENV_PATH=venv, LOG_DIR=data / "logs", PACKAGED=packaged,
+                                 STAMP_PATH=venv / "stamp"), \
                 mock.patch.object(install, "venv_python", return_value=Path(sys.executable)), \
                 mock.patch.object(install, "is_required_py", return_value=True), \
                 mock.patch.object(install, "deps_up_to_date", return_value=up_to_date), \
@@ -492,11 +494,60 @@ def test_launcher_self_test_on_a_damaged_install_exits_2():
     assert out.returncode == 2 and "damaged install" in out.stderr, out
 
 
+# --- first-install progress ----------------------------------------------------
+
+def test_folder_size_counts_every_file_and_survives_a_missing_folder():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "a" / "b").mkdir(parents=True)
+        (root / "one").write_bytes(b"x" * 1000)
+        (root / "a" / "b" / "two").write_bytes(b"x" * 234)
+        assert launcher._dir_bytes(root) == 1234
+        assert launcher._dir_bytes(root / "missing") == 0
+
+
+def test_amount_never_shows_more_than_the_total():
+    assert launcher._amount_text(2_100_000_000, 8_300_000_000) == "2.1 of 8.3 GB"
+    assert launcher._amount_text(9_000_000_000, 8_300_000_000) == "8.3 of 8.3 GB"
+
+
+def test_time_left_needs_enough_to_go_on():
+    total = 8_000_000_000
+    assert launcher._time_left_text([], total) == ""
+    assert launcher._time_left_text([(0, 0), (3, 300_000_000)], total) == ""            # too short a look
+    assert launcher._time_left_text([(0, 500), (20, 500)], total) == ""                  # nothing arriving
+    assert launcher._time_left_text([(0, 0), (10, 1_000_000_000)], total) == "about 2 min left"
+    assert launcher._time_left_text([(0, 0), (10, 7_900_000_000)], total) == "less than a minute left"
+    assert launcher._time_left_text([(0, 0), (10, 1_000_000)], total) == "about 22 hours left"
+    # Only the last half minute sets the speed: a fast start doesn't hide a slow now.
+    slow_now = [(0, 0), (10, 4_000_000_000), (100, 4_000_000_000), (120, 4_100_000_000)]
+    assert launcher._time_left_text(slow_now, total) == "about 13 min left"
+
+
+def test_every_status_belongs_to_a_step():
+    lines = ["[preflight] checking", "creating virtual environment", "ensurepip", "installing dependencies",
+             "Downloading torch (1 GB)", "Installed 3 packages", "[install] installing laion-clap", "verifying key packages",
+             "starting fragmenta"]
+    steps = [launcher._STEPS.get(launcher._status_from_line(line)) for line in lines]
+    assert all(steps) and steps == sorted(steps) and steps[-1] == launcher._STEP_COUNT, steps
+    # uv's own chatter during the download must not move the step on.
+    for line in (" Downloaded laion-clap", " Downloaded torch", "Downloading nvidia-cudnn-cu12 (630.5MiB)"):
+        assert launcher._STEPS.get(launcher._status_from_line(line), 2) == 2, line
+
+
+def test_preflight_says_what_a_first_install_downloads():
+    first = report()
+    assert first["first_install"] and first["install_bytes"] == install.INSTALL_BYTES[sys.platform]
+    assert first["packages_dir"] is None and report(packaged=True)["packages_dir"].endswith("uv")
+    assert not report(venv_exists=True)["first_install"]                 # an update: the packages are mostly there
+    assert not report(up_to_date=True, venv_exists=True)["first_install"]
+
+
 # --- the window's hand-drawn shapes -------------------------------------------
 
 def test_window_text_avoids_characters_the_linux_fonts_lack():
     lines = ["creating virtual environment", "ensurepip", "installing dependencies", "Downloading torch (1 GB)",
-             "Installed 3 packages", "laion-clap", "verifying key packages", "starting fragmenta",
+             "Installed 3 packages", "[install] installing laion-clap", "verifying key packages", "starting fragmenta",
              "[preflight] checking"]
     statuses = [launcher._status_from_line(line) for line in lines]
     assert all(statuses), statuses

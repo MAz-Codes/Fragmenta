@@ -10,6 +10,7 @@ import {
     Typography,
 } from '@mui/material';
 import api from '../api';
+import { SectionLabel, SettingsPage } from './SettingsPage';
 
 const fmtGb = (bytes) => {
     const gb = (bytes || 0) / 1e9;
@@ -106,8 +107,9 @@ export default function ImportPanel() {
     const finished = job && ['done', 'cancelled', 'failed'].includes(job.state);
 
     return (
+        <SettingsPage title="Import">
         <Stack spacing={2}>
-            <Typography variant="h6">Import from an older Fragmenta</Typography>
+            <SectionLabel sx={{ mb: -0.75 }}>From an older Fragmenta</SectionLabel>
 
             <Stack direction="row" spacing={1.5} alignItems="center">
                 <Button
@@ -197,5 +199,6 @@ export default function ImportPanel() {
                 </>
             )}
         </Stack>
+        </SettingsPage>
     );
 }

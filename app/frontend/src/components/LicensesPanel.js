@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Box, Button, Typography } from '@mui/material';
 import api from '../api';
 import { LicenseViewer } from './StarterCard';
+import { SettingsPage } from './SettingsPage';
 
 const LICENSES_URL = 'https://github.com/MAz-Codes/Fragmenta/tree/main/licenses';
 const LINK_SX = { color: 'primary.dark', textDecoration: 'underline' };
@@ -26,6 +27,7 @@ export default function LicensesPanel({ open }) {
     }, [open, licenses]);
 
     return (
+        <SettingsPage title="Licenses">
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
             <Typography variant="body2">
                 Fragmenta is free software under the AGPL-3.0, provided as is, without warranty.
@@ -52,12 +54,13 @@ export default function LicensesPanel({ open }) {
                         Licenses and use policies
                     </Typography>
                 ) : (
-                    <Button size="small" variant="outlined" disabled={!licenses} onClick={() => setReading(true)}>
+                    <Button variant="contained" disabled={!licenses} onClick={() => setReading(true)}>
                         Read the terms and licenses
                     </Button>
                 )}
             </Box>
             <LicenseViewer open={reading} onClose={() => setReading(false)} licenses={licenses || []} />
         </Box>
+        </SettingsPage>
     );
 }

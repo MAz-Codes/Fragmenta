@@ -52,6 +52,11 @@ KEEP_LOGS = 10
 DISK_FIRST_INSTALL_GB = 4 if sys.platform == "darwin" else 12
 DISK_UPDATE_GB = 2 if sys.platform == "darwin" else 5
 DISK_MODEL_GB = 4  # the smallest base model is ~3.5 GB
+# Size of uv's cache after a first install from each lock, which is what the
+# launcher's progress bar counts up to. Measure again when a lock changes much:
+# `uv pip sync <lock> --python-platform ... --target <scratch>` with a scratch
+# UV_CACHE_DIR, then the size of that cache.
+INSTALL_BYTES = {"linux": 8_300_000_000, "win32": 5_900_000_000, "darwin": 1_300_000_000}  # 27 Nov, rc.3 locks
 DOWNLOAD_HOSTS = ("pypi.org", "files.pythonhosted.org", "download.pytorch.org", "github.com")
 HOST_TIMEOUT = 5
 MIN_NVIDIA_DRIVER = 570  # the cu128 torch builds need R570
@@ -550,6 +555,10 @@ def preflight(full: bool = False) -> dict:
         "notes": notes,
         "system": system,
         "log_dir": str(LOG_DIR),
+        # For the launcher's progress bar: where the packages arrive and how much.
+        "first_install": install_needed and not STAMP_PATH.exists(),
+        "packages_dir": str(DATA_DIR / "cache" / "uv") if PACKAGED else None,
+        "install_bytes": INSTALL_BYTES.get(sys.platform) or None,
     }
     if report["full"]:
         try:
