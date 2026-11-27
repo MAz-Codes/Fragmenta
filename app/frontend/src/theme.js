@@ -3678,7 +3678,7 @@ export const performanceChannelStyles = {
             content: '""',
             position: 'absolute',
             inset: 0,
-            borderRadius: RADIUS.pill,
+            borderRadius: 'inherit',  // the waveform box's own corners
             pointerEvents: 'none',
             background: `linear-gradient(90deg, transparent 0%, ${color}99 50%, transparent 100%)`,
             backgroundSize: '50% 100%',
