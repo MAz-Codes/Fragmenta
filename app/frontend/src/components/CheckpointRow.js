@@ -79,7 +79,9 @@ const hostIncompatReason = (hw, env) => {
     return null;
 };
 
-export default function CheckpointRow({ checkpoint, env, terms, onAuthRequired, onChanged }) {
+// otherDownload: the name of another model that is downloading right now, if any.
+// Only one download runs at a time, so Get waits for it.
+export default function CheckpointRow({ checkpoint, env, terms, onAuthRequired, onChanged, otherDownload }) {
     const [jobId, setJobId] = useState(checkpoint.active_job?.job_id || null);
     const [job, setJob] = useState(checkpoint.active_job || null);
     const [error, setError] = useState(null);
@@ -134,7 +136,7 @@ export default function CheckpointRow({ checkpoint, env, terms, onAuthRequired, 
             const r = await api.post(`/api/checkpoints/${checkpoint.id}/download`,
                 acceptTermsVersion ? { accept_terms_version: acceptTermsVersion } : undefined);
             setJobId(r.data.job_id);
-            if (acceptTermsVersion) onChanged?.();
+            onChanged?.();  // the other rows learn that a download is running
         } catch (e) {
             setError(e.response?.data?.error || e.message);
         } finally {
@@ -205,6 +207,15 @@ export default function CheckpointRow({ checkpoint, env, terms, onAuthRequired, 
             return (
                 <Tooltip title={incompatReason}>
                     {/* span wrapper so the tooltip works on a disabled button */}
+                    <Box component="span" sx={{ flex: 'none' }}>
+                        <Button size="small" variant="contained" disabled>Get</Button>
+                    </Box>
+                </Tooltip>
+            );
+        }
+        if (otherDownload) {
+            return (
+                <Tooltip title={`Wait for ${otherDownload} to finish downloading.`}>
                     <Box component="span" sx={{ flex: 'none' }}>
                         <Button size="small" variant="contained" disabled>Get</Button>
                     </Box>

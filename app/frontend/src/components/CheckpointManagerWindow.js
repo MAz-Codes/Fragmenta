@@ -118,6 +118,8 @@ export default function CheckpointManagerWindow({ open, onClose, fade }) {
     const anyInstalled = catalog.some(c => c.downloaded);
     const appleSilicon = catalog.some(c => c.kind === 'mlx');
     const shown = catalog.filter(c => !(appleSilicon && hiddenOnMac(c)));
+    // One download at a time: while one runs, the other rows' Get waits.
+    const downloading = catalog.find(c => c.active_job);
     const hasGatedRow = shown.some(c => c.kind === 'post-trained' && !c.downloaded);
     // Public HF Spaces demo: checkpoints are pre-provisioned and visitors
     // must not hand a personal HF token to a shared Space, so sign-in is
@@ -246,6 +248,7 @@ export default function CheckpointManagerWindow({ open, onClose, fade }) {
                                                 terms={terms}
                                                 onAuthRequired={() => setShowTokenInput(true)}
                                                 onChanged={refresh}
+                                                otherDownload={downloading && downloading.id !== c.id ? downloading.name : null}
                                             />
                                         ))}
                                         {withStorage && (
