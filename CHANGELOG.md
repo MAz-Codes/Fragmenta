@@ -16,6 +16,10 @@ All notable changes to Fragmenta are listed here. The format follows
   file that came with your audio. You see what matches before anything changes,
   and Undo takes it back. A `.txt` beside an audio file is picked up when you
   add the folder.
+- First launch: the setup window shows how much it installs, how far along it
+  is and roughly how long is left.
+- Settings: a Licenses tab; every tab follows one layout; Uninstall sits at the
+  bottom of About.
 - Terms: a short page (`TERMS.md`) on warranty, responsibility and privacy,
   agreed to together with the model licenses before the first download.
 - MIDI: use several controllers at once, each with its own channel filter.
