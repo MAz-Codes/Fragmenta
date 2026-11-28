@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
     Accordion,
     AccordionDetails,
@@ -1891,6 +1891,8 @@ function HealthSection({ health, onSelectFiles }) {
     );
 }
 
+const PEAKS_FETCH_DELAY_MS = 150;
+
 function Waveform({ projectName, fileName, isActive, progress, onSeek, colorIndex = 0 }) {
     const canvasRef = useRef(null);
     const theme = useTheme();
@@ -1904,10 +1906,14 @@ function Waveform({ projectName, fileName, isActive, progress, onSeek, colorInde
         setFailed(false);
         if (!projectName || !fileName) return;
         const url = `/api/projects/${encodeURIComponent(projectName)}/clip/${encodeURIComponent(fileName)}/peaks?n=400`;
-        api.get(url)
-            .then(({ data }) => { if (!cancelled) setPeaks(data?.peaks || []); })
-            .catch(() => { if (!cancelled) setFailed(true); });
-        return () => { cancelled = true; };
+        // A short wait: a row that only passes through on a fast scroll is
+        // gone again before the server is asked to decode its file.
+        const timer = setTimeout(() => {
+            api.get(url)
+                .then(({ data }) => { if (!cancelled) setPeaks(data?.peaks || []); })
+                .catch(() => { if (!cancelled) setFailed(true); });
+        }, PEAKS_FETCH_DELAY_MS);
+        return () => { cancelled = true; clearTimeout(timer); };
     }, [projectName, fileName]);
 
     // The cell's width follows the window, so redraw when it changes.
@@ -2009,6 +2015,102 @@ function Waveform({ projectName, fileName, isActive, progress, onSeek, colorInde
     );
 }
 
+// A project can hold thousands of clips, so the table only mounts the rows
+// near the viewport; spacer rows stand in for the rest and keep the scrollbar
+// honest. Row height is measured once per table width and treated as uniform:
+// a taller row (long prompt, wrapped name) just shifts what follows it, which
+// the overscan covers.
+const CLIP_ROW_ESTIMATE = 100;
+const CLIP_ROW_OVERSCAN = 8;
+
+function scrollParent(el) {
+    for (let node = el.parentElement; node; node = node.parentElement) {
+        const { overflowY } = window.getComputedStyle(node);
+        if ((overflowY === 'auto' || overflowY === 'scroll') && node.scrollHeight > node.clientHeight) return node;
+    }
+    return null;
+}
+
+function useClipWindow(count) {
+    const bodyRef = useRef(null);
+    const rowHeightRef = useRef(0);
+    const measuredWidthRef = useRef(0);
+    const [range, setRange] = useState(() => ({ start: 0, end: Math.min(count, 30), rowHeight: CLIP_ROW_ESTIMATE }));
+
+    useLayoutEffect(() => {
+        const body = bodyRef.current;
+        if (!body) return undefined;
+        let raf = 0;
+
+        const update = () => {
+            raf = 0;
+            const bodyRect = body.getBoundingClientRect();
+            // Small windows zoom the page, so on-screen pixels and layout
+            // pixels differ; the spacers are sized in layout pixels.
+            const scale = body.offsetHeight > 0 && bodyRect.height > 0 ? bodyRect.height / body.offsetHeight : 1;
+            // Two neighbouring rows give the pitch, spacing included.
+            if (!rowHeightRef.current || measuredWidthRef.current !== body.offsetWidth) {
+                const rows = body.querySelectorAll('tr[data-clip-index]');
+                if (rows.length >= 2) {
+                    const pitch = (rows[1].getBoundingClientRect().top - rows[0].getBoundingClientRect().top) / scale;
+                    if (pitch > 0) {
+                        rowHeightRef.current = pitch;
+                        measuredWidthRef.current = body.offsetWidth;
+                    }
+                }
+            }
+            const rowHeight = rowHeightRef.current || CLIP_ROW_ESTIMATE;
+            const scroller = scrollParent(body);
+            const box = scroller ? scroller.getBoundingClientRect() : null;
+            const viewTop = Math.max(0, box ? box.top : 0);
+            const viewBottom = Math.min(window.innerHeight, box ? box.bottom : window.innerHeight);
+            const above = (viewTop - bodyRect.top) / scale;
+            const start = Math.max(0, Math.min(count, Math.floor(above / rowHeight) - CLIP_ROW_OVERSCAN));
+            const end = Math.max(start, Math.min(count,
+                Math.ceil((above + Math.max(0, viewBottom - viewTop) / scale) / rowHeight) + CLIP_ROW_OVERSCAN));
+
+            // A prompt being typed commits on blur; blur it before its row
+            // scrolls out of the window, or the draft goes with the row.
+            const active = document.activeElement;
+            if (active && body.contains(active)) {
+                const row = active.closest('tr[data-clip-index]');
+                const index = row ? Number(row.getAttribute('data-clip-index')) : -1;
+                if (index >= 0 && (index < start || index >= end)) active.blur();
+            }
+            setRange((prev) => (prev.start === start && prev.end === end && prev.rowHeight === rowHeight
+                ? prev : { start, end, rowHeight }));
+        };
+        const schedule = () => { if (!raf) raf = requestAnimationFrame(update); };
+
+        update();
+        // Capture phase: whichever ancestor scrolls, the table hears it.
+        document.addEventListener('scroll', schedule, { capture: true, passive: true });
+        window.addEventListener('resize', schedule);
+        const ro = new ResizeObserver(schedule);
+        ro.observe(body);
+        return () => {
+            if (raf) cancelAnimationFrame(raf);
+            document.removeEventListener('scroll', schedule, { capture: true });
+            window.removeEventListener('resize', schedule);
+            ro.disconnect();
+        };
+    }, [count]);
+
+    const { rowHeight } = range;
+    const start = Math.min(range.start, count);
+    const end = Math.min(Math.max(range.end, start), count);
+    return { bodyRef, start, end, padTop: start * rowHeight, padBottom: (count - end) * rowHeight };
+}
+
+function ClipSpacerRow({ height }) {
+    if (!(height > 0)) return null;
+    return (
+        <tr aria-hidden="true">
+            <td colSpan={4} style={{ height, padding: 0, border: 0 }} />
+        </tr>
+    );
+}
+
 // The annotation tools used to ride above this table as a `toolbar` prop;
 // they now live in the InspectorRail beside it, so the table renders nothing
 // but the table.
@@ -2016,6 +2118,7 @@ function ClipTable({ projectName, clips, playingFile, playProgress, onPlayToggle
     const totalSelected = selectedFiles ? selectedFiles.size : 0;
     const allSelected = clips && clips.length > 0 && totalSelected === clips.length;
     const partiallySelected = totalSelected > 0 && !allSelected;
+    const { bodyRef, start, end, padTop, padBottom } = useClipWindow(clips ? clips.length : 0);
     if (!clips || clips.length === 0) {
         return (
             <Paper variant="outlined" sx={{ borderRadius: '24px', overflow: 'hidden' }}>
@@ -2047,11 +2150,12 @@ function ClipTable({ projectName, clips, playingFile, playProgress, onPlayToggle
                             <TableCell sx={{ width: 132, textAlign: 'right' }}>Actions</TableCell>
                         </TableRow>
                     </TableHead>
-                    <TableBody>
-                        {clips.map((c, i) => (
+                    <TableBody ref={bodyRef}>
+                        <ClipSpacerRow height={padTop} />
+                        {clips.slice(start, end).map((c, k) => (
                             <ClipRow
                                 key={c.file_name}
-                                colorIndex={i}
+                                colorIndex={start + k}
                                 projectName={projectName}
                                 clip={c}
                                 isPlaying={playingFile === c.file_name}
@@ -2067,6 +2171,7 @@ function ClipTable({ projectName, clips, playingFile, playProgress, onPlayToggle
                                 disabled={disabled}
                             />
                         ))}
+                        <ClipSpacerRow height={padBottom} />
                     </TableBody>
                 </Table>
             </TableContainer>
@@ -2086,7 +2191,7 @@ const ClipRow = React.memo(function ClipRow({ projectName, clip, colorIndex, isP
     const dirty = draft !== clip.prompt;
 
     return (
-        <TableRow hover selected={selected} sx={datasetStyles.clipRow(isPlaying)}>
+        <TableRow hover selected={selected} data-clip-index={colorIndex} sx={datasetStyles.clipRow(isPlaying)}>
             <TableCell padding="checkbox">
                 <Checkbox
                     size="small"
@@ -2191,6 +2296,7 @@ const ClipRow = React.memo(function ClipRow({ projectName, clip, colorIndex, isP
     if (prev.clip !== next.clip) return false;
     if (prev.disabled !== next.disabled) return false;
     if (prev.projectName !== next.projectName) return false;
+    if (prev.colorIndex !== next.colorIndex) return false;
     if (prev.isPlaying !== next.isPlaying) return false;
     if (prev.selected !== next.selected) return false;
     // playProgress only matters when this row is the active one — inactive
