@@ -66,6 +66,7 @@ import {
 import api from '../api';
 import PreEncodeProgress from './PreEncodeProgress';
 import AnnotationImportDialog, { ANNOTATION_FILE_TYPES } from './AnnotationImportDialog';
+import SliceDialog from './SliceDialog';
 import { extractError } from '../utils/errors';
 import { paintWave } from '../utils/performanceAudio';
 import { appStyles, datasetStyles, waveColor } from '../theme';
@@ -832,7 +833,8 @@ export default function DatasetPrep({ onOpenCheckpointManager, isDocker = false 
                                 onAnnotate={(fname) => handleAnnotate([fname], { skip_existing: false })}
                                 onDelete={handleClipDelete}
                                 onSlice={(fname) => {
-                                    if (playingFile === fname) stopPlayback();
+                                    // The dialog plays the clip itself, so nothing else may.
+                                    if (playingFile) stopPlayback();
                                     setSliceTarget(fname);
                                 }}
                                 selectedFiles={selectedFiles}
@@ -2652,126 +2654,6 @@ function IngestDialog({ open, projectName, onClose, onIngested, isDocker = false
                         : count != null
                             ? `Add ${count} clip${count === 1 ? '' : 's'}`
                             : 'Add'}
-                </Button>
-            </DialogActions>
-        </Dialog>
-    );
-}
-
-function SliceDialog({ open, projectName, fileName, onClose, onSliced }) {
-    const [target, setTarget] = useState(30);
-    const [overlap, setOverlap] = useState(0);
-    const [strategy, setStrategy] = useState('hard');
-    const [duration, setDuration] = useState(null);
-    const [busy, setBusy] = useState(false);
-    const [dialogError, setDialogError] = useState('');
-
-    useEffect(() => {
-        if (!open) return;
-        setTarget(30);
-        setOverlap(0);
-        setStrategy('hard');
-        setDialogError('');
-        setDuration(null);
-        if (!projectName || !fileName) return;
-        // Reuse the peaks endpoint to pull duration cheaply (cached server-side).
-        api.get(`/api/projects/${encodeURIComponent(projectName)}/clip/${encodeURIComponent(fileName)}/peaks?n=20`)
-            .then(({ data }) => setDuration(data?.duration || null))
-            .catch(() => setDuration(null));
-    }, [open, projectName, fileName]);
-
-    const stepSec = Math.max(0.5, target - overlap);
-    const estChildren = duration && target > 0 ? Math.max(1, Math.ceil(duration / stepSec)) : null;
-    const tooShort = duration !== null && duration <= target;
-
-    async function submit() {
-        setBusy(true);
-        setDialogError('');
-        try {
-            await api.post(
-                `/api/projects/${encodeURIComponent(projectName)}/clip/${encodeURIComponent(fileName)}/slice`,
-                { target_duration: target, overlap_sec: overlap, strategy },
-            );
-            await onSliced();
-            onClose();
-        } catch (e) {
-            setDialogError(extractError(e, 'Slice failed'));
-        } finally {
-            setBusy(false);
-        }
-    }
-
-    return (
-        <Dialog open={open} onClose={busy ? undefined : onClose} maxWidth="sm" fullWidth>
-            <DialogTitle>Slice {fileName || ''}</DialogTitle>
-            <DialogContent>
-                <Stack spacing={2.5} sx={{ pt: 1 }}>
-                    <Typography variant="body2" color="text.secondary">
-                        The original file will be replaced by the children on disk. Children inherit this clip's annotation. They stay in the project until you Create Dataset (Delete reverts them).
-                    </Typography>
-
-                    <Stack direction="row" spacing={2}>
-                        <TextField
-                            label="Target duration (sec)"
-                            type="number"
-                            size="small"
-                            value={target}
-                            onChange={(e) => setTarget(Math.max(0.5, parseFloat(e.target.value) || 0))}
-                            inputProps={{ step: 0.5, min: 0.5, max: 60 }}
-                            fullWidth
-                        />
-                        <TextField
-                            label="Overlap (sec)"
-                            type="number"
-                            size="small"
-                            value={overlap}
-                            onChange={(e) => setOverlap(Math.max(0, parseFloat(e.target.value) || 0))}
-                            inputProps={{ step: 0.1, min: 0, max: Math.max(0, target - 0.5) }}
-                            fullWidth
-                            helperText="Head-overlap on every child after the first"
-                        />
-                    </Stack>
-
-                    <FormControl>
-                        <Typography variant="body2" gutterBottom>Where each cut should land:</Typography>
-                        <RadioGroup value={strategy} onChange={(e) => setStrategy(e.target.value)}>
-                            <FormControlLabel
-                                value="hard"
-                                control={<Radio size="small" />}
-                                label={<Typography variant="body2">Hard cut — exact intervals; fastest, can split mid-note</Typography>}
-                            />
-                            <FormControlLabel
-                                value="transient"
-                                control={<Radio size="small" />}
-                                label={<Typography variant="body2">Transient-aware — snaps each cut to the nearest onset (good for drums / rhythmic)</Typography>}
-                            />
-                            <FormControlLabel
-                                value="silence"
-                                control={<Radio size="small" />}
-                                label={<Typography variant="body2">Silence-aware — snaps to the quietest moment in each window (good for melodic / phrased)</Typography>}
-                            />
-                        </RadioGroup>
-                    </FormControl>
-
-                    {duration !== null && (
-                        <Typography variant="caption" color="text.secondary">
-                            Source: {duration.toFixed(1)}s
-                            {estChildren !== null && !tooShort && ` · ~${estChildren} children at this setting`}
-                            {tooShort && ' · already shorter than the target — nothing to slice'}
-                        </Typography>
-                    )}
-
-                    {dialogError && <Alert severity="error">{dialogError}</Alert>}
-                </Stack>
-            </DialogContent>
-            <DialogActions>
-                <Button onClick={onClose} disabled={busy}>Cancel</Button>
-                <Button
-                    variant="contained"
-                    onClick={submit}
-                    disabled={busy || tooShort || target <= 0 || overlap >= target}
-                >
-                    {busy ? 'Slicing…' : 'Slice'}
                 </Button>
             </DialogActions>
         </Dialog>

@@ -1147,8 +1147,12 @@ def slice_clip(
     target_sec: float,
     overlap_sec: float,
     strategy: str,
+    cut_points: Optional[List[float]] = None,
 ) -> Dict[str, Any]:
     """Split one clip into N children. Disk-level — happens immediately.
+
+    With `cut_points` (seconds, placed by hand in the Slice dialog) the
+    pieces run cut to cut; otherwise `target_sec` + `strategy` place them.
 
     The parent file (and its sidecar) is deleted. Each child:
       - lives in the project folder as `<stem>__NNN.wav`
@@ -1159,7 +1163,7 @@ def slice_clip(
     Discard cannot recover the parent file from children — same rule as
     delete_clip. Commit makes the slice permanent.
     """
-    from app.backend.data.slicing import plan_slices, write_slices
+    from app.backend.data.slicing import plan_slices, plans_from_cuts, write_slices
 
     session = _get_or_load_session(name)
     proj_path = project_path(name)
@@ -1174,8 +1178,16 @@ def slice_clip(
     if not audio_path.exists():
         raise FileNotFoundError(f"Clip not on disk: {file_name}")
 
-    plans = plan_slices(audio_path, target_sec, overlap_sec, strategy)
-    if len(plans) <= 1:
+    if cut_points is not None:
+        duration = _clip_duration_sec(audio_path)
+        if not duration:
+            from app.core.audio.decode import load_mono
+            y, sr = load_mono(audio_path, 22050)
+            duration = float(len(y) / sr) if len(y) else 0.0
+        plans = plans_from_cuts(duration, cut_points, overlap_sec)
+    else:
+        plans = plan_slices(audio_path, target_sec, overlap_sec, strategy)
+    if cut_points is None and len(plans) <= 1:
         raise ValueError(
             f"{file_name} is shorter than the target duration "
             f"({target_sec:.1f}s); nothing to slice."

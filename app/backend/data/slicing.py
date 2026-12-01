@@ -138,6 +138,43 @@ def plan_slices(
     ]
 
 
+def plans_from_cuts(duration_sec: float, cuts: List[float], overlap_sec: float = 0.0) -> List[SlicePlan]:
+    """Children from cut times picked by hand (seconds into the parent).
+
+    Pieces run cut to cut; with `overlap_sec`, every piece after the first
+    also takes that much from before its cut, as the uniform strategies do.
+    Cuts outside the clip or within 50 ms of an edge are dropped; duplicates
+    collapse.
+    """
+    if duration_sec <= 0:
+        raise ValueError("clip has zero duration")
+    if overlap_sec < 0:
+        raise ValueError("overlap_sec must be >= 0")
+    inside = sorted({round(float(c), 3) for c in cuts if 0.05 < float(c) < duration_sec - 0.05})
+    if not inside:
+        raise ValueError("No cut points inside the clip.")
+    bounds = [0.0] + inside + [duration_sec]
+    shortest = min(b - a for a, b in zip(bounds, bounds[1:]))
+    if overlap_sec >= shortest:
+        raise ValueError(
+            f"Overlap ({overlap_sec:.2f}s) must be shorter than the shortest piece ({shortest:.2f}s)."
+        )
+    return [
+        SlicePlan(index=i + 1, start_sec=max(0.0, a - (overlap_sec if i else 0.0)), end_sec=b)
+        for i, (a, b) in enumerate(zip(bounds, bounds[1:]))
+    ]
+
+
+def suggest_cuts(audio_path: Path, target_sec: float, strategy: SliceStrategy) -> Tuple[List[float], float]:
+    """Where `plan_slices` would cut (no overlap), for the Slice dialog's
+    "Place cuts for me". Returns (cut times, clip duration)."""
+    from app.core.audio.decode import load_mono
+    plans = plan_slices(audio_path, target_sec, 0.0, strategy)
+    y, sr = load_mono(audio_path, 22050)
+    duration = float(len(y) / sr) if len(y) else 0.0
+    return [round(p.start_sec, 3) for p in plans[1:]], duration
+
+
 def write_slices(
     audio_path: Path,
     plans: List[SlicePlan],
