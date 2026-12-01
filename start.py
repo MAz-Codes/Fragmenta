@@ -223,14 +223,18 @@ def backend_process_running() -> bool:
         sock.settimeout(0.5)
         return sock.connect_ex((BACKEND_HOST, BACKEND_PORT)) == 0
 
-def start_backend_subprocess() -> subprocess.Popen:
+def start_backend_subprocess(watch_parent: bool = False) -> subprocess.Popen:
     env = os.environ.copy()
     env.setdefault("FRAGMENTA_LOG_LEVEL", "INFO")
     env["FLASK_HOST"] = BACKEND_HOST
     env["FLASK_PORT"] = str(BACKEND_PORT)
-    # The backend ends itself when this process is gone, even if our cleanup
-    # below never runs (Cmd+Q on a Mac): app/core/parent_watch.py.
-    env["FRAGMENTA_PARENT_PID"] = str(os.getpid())
+    env.pop("FRAGMENTA_PARENT_PID", None)
+    if watch_parent:
+        # pywebview mode only: the window lives in this process, so once this
+        # process is gone (Cmd+Q on a Mac skips our cleanup) the backend ends
+        # itself too: app/core/parent_watch.py. Chromium and browser modes
+        # leave it alone, since their window can outlive this process.
+        env["FRAGMENTA_PARENT_PID"] = str(os.getpid())
     return subprocess.Popen(
         [sys.executable, "-m", "app.backend.app"],
         cwd=str(PROJECT_ROOT),
@@ -936,7 +940,7 @@ def run_pywebview_mode() -> int:
     backend_process = None
     try:
         if not backend_process_running():
-            backend_process = start_backend_subprocess()
+            backend_process = start_backend_subprocess(watch_parent=True)
             if not wait_for_backend():
                 print("Backend failed to start in time.")
                 return 1
