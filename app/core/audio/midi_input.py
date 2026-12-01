@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import ctypes
 import glob
+import logging
 import os
 import queue
 import re
@@ -63,6 +64,8 @@ except Exception:  # pragma: no cover - import guard
     except Exception:
         rtmidi = None
         _RTMIDI_OK = False
+
+logger = logging.getLogger(__name__)
 
 _lock = threading.Lock()
 _inputs: Dict[str, Any] = {}         # open ports: id -> rtmidi.MidiIn
@@ -228,51 +231,103 @@ def migrate_ids(saved: List[str], platform: Optional[str] = None) -> Dict[str, s
     return {old: stable_id(old, platform) for old in saved if stable_id(old, platform) != old}
 
 
+# The ports the page last asked for. The watcher below keeps them connected
+# across unplug / replug on its own, whatever the page is doing.
+_wanted: List[str] = []
+_watcher_started = False
+WATCH_INTERVAL = 1.0
+
+
+def _sync_locked(wanted: List[str], result: Optional[Dict[str, List[str]]] = None) -> None:
+    """Make the open ports match `wanted` and what is plugged in. A port that
+    was unplugged is closed, so plugging it back in opens it afresh. Caller
+    must hold _rtmidi_guard."""
+    present = {p["id"]: p for p in _present_ports()}
+    for name in current_ports():
+        port = present.get(name)
+        # Gone, or back under a new system name: its handle is dead.
+        if name not in wanted or port is None or port["raw"] != _raw_names.get(name):
+            _close_locked(name)
+
+    for name in wanted:
+        if name in current_ports():
+            continue
+        port = present.get(name)
+        if port is None:
+            if result is not None:
+                result["missing"].append(name)
+            continue
+        mi = rtmidi.MidiIn()
+        try:
+            mi.open_port(port["index"])
+        except Exception:
+            mi.delete()
+            if result is not None:
+                result["failed"].append(name)
+            continue
+        # Drop sysex / timing-clock / active-sensing so the stream stays to
+        # the control messages the mapper cares about (CC + notes).
+        mi.ignore_types(sysex=True, timing=True, active_sense=True)
+        mi.set_callback(_on_message, name)
+        with _lock:
+            _inputs[name] = mi
+            _raw_names[name] = port["raw"]
+        if result is None:
+            logger.info("MIDI input reconnected: %s", name)
+
+
+def _watch() -> None:
+    """Once a second, while any port is wanted: close the ones that were
+    unplugged and reopen the ones that came back. Linux can give a replugged
+    device its old name back, so without this the backend kept listening on
+    the dead handle unless the page happened to notice the gap. Skips a round
+    when the MIDI system is busy."""
+    while True:
+        time.sleep(WATCH_INTERVAL)
+        with _lock:
+            wanted = list(_wanted)
+        if not wanted and not current_ports():
+            continue
+        if not _rtmidi_guard.acquire(timeout=0.5):
+            continue
+        try:
+            _sync_locked(wanted)
+        except Exception as exc:  # never let the watcher die
+            logger.warning("MIDI watcher round failed: %s", exc)
+        finally:
+            _rtmidi_guard.release()
+
+
+def _ensure_watcher() -> None:
+    global _watcher_started
+    with _lock:
+        if _watcher_started:
+            return
+        _watcher_started = True
+    threading.Thread(target=_watch, name="midi-watch", daemon=True).start()
+
+
 def open_inputs(port_ids: List[str]) -> Dict[str, List[str]]:
     """Listen to exactly these ports (by id): close the others, open the new
-    ones. A port that was unplugged is closed, so plugging it back in opens it
-    afresh. Returns the ports now open, the ones not plugged in, and the ones
-    that are plugged in but wouldn't open (on Windows, another app holding
-    the port)."""
+    ones, and keep them connected across unplug / replug from then on.
+    Returns the ports now open, the ones not plugged in, and the ones that
+    are plugged in but wouldn't open (on Windows, another app holding the
+    port)."""
     result: Dict[str, List[str]] = {"open": [], "missing": [], "failed": []}
     if not _RTMIDI_OK:
         return result
     _ensure_coremidi_runloop()
     wanted = [p for p in dict.fromkeys(port_ids) if p]
+    with _lock:
+        _wanted[:] = wanted
     if not _rtmidi_guard.acquire(timeout=_GUARD_TIMEOUT):
         result["failed"] = wanted
         return result
     try:
-        present = {p["id"]: p for p in _present_ports()}
-        for name in current_ports():
-            port = present.get(name)
-            # Gone, or back under a new system name: its handle is dead.
-            if name not in wanted or port is None or port["raw"] != _raw_names.get(name):
-                _close_locked(name)
-
-        for name in wanted:
-            if name in current_ports():
-                continue
-            port = present.get(name)
-            if port is None:
-                result["missing"].append(name)
-                continue
-            mi = rtmidi.MidiIn()
-            try:
-                mi.open_port(port["index"])
-            except Exception:
-                mi.delete()
-                result["failed"].append(name)
-                continue
-            # Drop sysex / timing-clock / active-sensing so the stream stays to
-            # the control messages the mapper cares about (CC + notes).
-            mi.ignore_types(sysex=True, timing=True, active_sense=True)
-            mi.set_callback(_on_message, name)
-            with _lock:
-                _inputs[name] = mi
-                _raw_names[name] = port["raw"]
+        _sync_locked(wanted, result)
     finally:
         _rtmidi_guard.release()
+    _ensure_watcher()
     result["open"] = current_ports()
     return result
 

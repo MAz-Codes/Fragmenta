@@ -127,6 +127,25 @@ def replug():
         msg = _recv(q)
         check("a fast replug between polls also reconnects", msg == {"data": [0xB0, 7, 12], "port": dev["id"]})
 
+        # Replug with the page doing nothing (no open_inputs call), as when
+        # Settings > MIDI is closed. Linux often hands the device its old
+        # system name back; the backend's watcher must reconnect on its own.
+        raw_before = next(p for p in mi.list_inputs() if p["id"] == dev["id"])["raw"]
+        out.delete()
+        time.sleep(mi.WATCH_INTERVAL * 2.5)
+        check("watcher closes the unplugged device by itself", dev["id"] not in mi.current_ports())
+        out = rtmidi.MidiOut()
+        out.open_virtual_port("Fragmenta Replug Test")
+        time.sleep(mi.WATCH_INTERVAL * 2.5)
+        raw_after = next(p for p in mi.list_inputs() if p["id"] == dev["id"])["raw"]
+        print(f"     (system name {raw_before!r} -> {raw_after!r})")
+        check("watcher reopens it by itself", dev["id"] in mi.current_ports())
+        out.send_message([0xB0, 7, 55])
+        msg = _recv(q)
+        check("messages flow after a replug nobody told the backend about", msg == {"data": [0xB0, 7, 55], "port": dev["id"]})
+
+        mi.open_inputs([])
+        check("a device the page stops wanting stays closed", mi.current_ports() == [])
         mi.close_input()
         check("close_input closes everything", mi.current_ports() == [])
         for o in (out, spacer, spacer2):
