@@ -1,5 +1,6 @@
 import argparse
 import inspect
+import json
 import os
 import re
 import requests
@@ -367,6 +368,7 @@ def run_chromium_app_mode(chromium_path: str) -> int:
             ensure_desktop_entry(chromium_path)
         bring_over_window_storage(SOURCE_CHROMIUM_USER_DATA_DIR, CHROMIUM_USER_DATA_DIR)
         CHROMIUM_USER_DATA_DIR.mkdir(parents=True, exist_ok=True)
+        _chromium_show_output_devices(CHROMIUM_USER_DATA_DIR, BACKEND_URL)
 
         # Sized and scaled from the display, not baked in — this is the
         # default launch path on Linux, so a fixed 1400x850 here is what most
@@ -651,6 +653,40 @@ def bring_over_window_storage(source: Path, target: Path) -> None:
     except OSError as exc:
         print(f"Could not bring over the window storage of {source}: {exc}")
         shutil.rmtree(target, ignore_errors=True)
+
+
+def _chromium_show_output_devices(profile_dir: Path, origin: str) -> None:
+    """Let Settings > Audio list the output devices in Chromium app mode.
+
+    Same cause as on Windows (below): Chromium lists output devices only to
+    pages with microphone permission, so the app's own profile showed the
+    system device alone. Write the permission for the app's page into the
+    profile's Preferences before Chromium starts (it rewrites the file while
+    running). No prompt appears, and the microphone is never opened: the page
+    doesn't call getUserMedia. A file that won't parse is left alone.
+    """
+    prefs_path = profile_dir / "Default" / "Preferences"
+    try:
+        prefs = json.loads(prefs_path.read_text(encoding="utf-8")) if prefs_path.exists() else {}
+    except (OSError, ValueError):
+        return
+    if not isinstance(prefs, dict):
+        return
+    try:
+        mic = (prefs.setdefault("profile", {})
+                    .setdefault("content_settings", {})
+                    .setdefault("exceptions", {})
+                    .setdefault("media_stream_mic", {}))
+        entry = mic.setdefault(f"{origin},*", {})
+        if entry.get("setting") == 1:
+            return
+        entry["setting"] = 1
+        prefs_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = prefs_path.with_name("Preferences.fragmenta-tmp")
+        tmp.write_text(json.dumps(prefs), encoding="utf-8")
+        os.replace(tmp, prefs_path)
+    except (AttributeError, OSError) as exc:
+        print(f"Could not let the window list output devices: {exc}")
 
 
 def _windows_show_output_devices(window) -> None:
