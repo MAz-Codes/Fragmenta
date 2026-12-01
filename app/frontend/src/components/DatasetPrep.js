@@ -1087,6 +1087,7 @@ function PromptInjector({ clipCount, selectedCount, undoDepth, onInject, onUndo,
         setBusy(true);
         try {
             await onInject({ text: trimmed, mode, scope });
+            setText('');
         } catch (e) {
             onError(extractError(e, 'Inject failed'));
         } finally {
