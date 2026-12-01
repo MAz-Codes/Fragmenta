@@ -64,6 +64,7 @@ import CheckpointManagerWindow from './components/CheckpointManagerWindow';
 import ConfirmDialog from './components/ConfirmDialog';
 import { hiddenOnMac } from './utils/macModels';
 import LoraStack from './components/LoraStack';
+import SecondsField from './components/SecondsField';
 import EditPanel from './components/EditPanel';
 import PreEncodeProgress from './components/PreEncodeProgress';
 import { GENERATION_AUDIO_EDIT } from './features';
@@ -2431,9 +2432,13 @@ function App() {
                                                         valueLabelDisplay="auto"
                                                         aria-label="Duration in seconds"
                                                     />
-                                                    <Typography component="span" sx={appStyles.bigValue}>
-                                                        {generationDuration} s
-                                                    </Typography>
+                                                    <SecondsField
+                                                        value={generationDuration}
+                                                        onChange={setGenerationDuration}
+                                                        min={1}
+                                                        max={getMaxDuration()}
+                                                        ariaLabel="Duration in seconds, type a value"
+                                                    />
                                                 </Box>
                                                 </Tooltip>
 
