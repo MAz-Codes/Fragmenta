@@ -956,7 +956,6 @@ export default function DatasetPrep({ onOpenCheckpointManager, isDocker = false 
             <IngestDialog
                 open={ingestOpen}
                 projectName={project?.name}
-                ingestMode={project?.ingest_mode}
                 isDocker={isDocker}
                 onClose={() => setIngestOpen(false)}
                 onIngested={async () => {
@@ -2379,14 +2378,17 @@ const fmtBytes = (n) => {
  *
  * Choosing the folder is the whole job, so it's the only thing on screen
  * until it's done — and once a folder is picked the dialog says what's
- * actually in it rather than echoing back a path. The copy/symlink choice
- * follows, prefilled from the project's last ingest (the backend has stored
- * it all along) and phrased by what it costs you, using the real size of the
- * folder you just chose.
+ * actually in it rather than echoing back a path. The copy/link choice
+ * follows, Link ticked, phrased by what it costs you, using the real size of
+ * the folder you just chose.
  */
-function IngestDialog({ open, projectName, ingestMode, onClose, onIngested, isDocker = false }) {
+function IngestDialog({ open, projectName, onClose, onIngested, isDocker = false }) {
     const [folder, setFolder] = useState('');
-    const [mode, setMode] = useState(ingestMode || 'copy');
+    // Linking is the default (You, 1 Dec): it costs no disk. Where a link
+    // can't be made (Windows without Developer Mode) the backend copies.
+    // Docker always copies, so it never offers the choice.
+    const defaultMode = isDocker ? 'copy' : 'symlink';
+    const [mode, setMode] = useState(defaultMode);
     const [scan, setScan] = useState(null);      // { file_count, total_bytes }
     const [scanning, setScanning] = useState(false);
     const [busy, setBusy] = useState(false);
@@ -2399,13 +2401,11 @@ function IngestDialog({ open, projectName, ingestMode, onClose, onIngested, isDo
         if (open) {
             setFolder('');
             setScan(null);
-            // The project remembers how you last brought audio in; don't make
-            // the user re-answer a question the backend already stored.
-            setMode(ingestMode || 'copy');
+            setMode(defaultMode);
             setDialogError('');
             setUploadInfo('');
         }
-    }, [open, ingestMode]);
+    }, [open, defaultMode]);
 
     // What's actually in there — counted with the same walker the ingest
     // uses, so the number on the button is the number you'll get.
