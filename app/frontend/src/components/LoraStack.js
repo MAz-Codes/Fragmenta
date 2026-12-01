@@ -57,6 +57,10 @@ const checkpointsOf = (lora) => (
  *   selectedModel: the currently-selected base model id (e.g. "sa3-medium-base")
  *   value:         array of { path, strength, bypassed } slots
  *   onChange:      (newSlots) => void
+ *   loras:         optional list from /api/loras the caller keeps fresh;
+ *                  without it the stack fetches its own once
+ *   onDeleteLora:  optional (runName) => void; adds a delete button per run
+ *                  (Performance uses it; the Generation page doesn't)
  *
  * The picker filters available LoRAs by base-model compatibility (a `*-base`
  * LoRA also runs on its distilled sibling — see utils/loraMatch). Slot order
@@ -86,8 +90,11 @@ const besideRow = (row, panel) => {
     return { left: x / scale, top: y / scale };
 };
 
-export default function LoraStack({ selectedModel, value, onChange }) {
-    const [available, setAvailable] = useState([]);
+export default function LoraStack({ selectedModel, value, onChange, loras, onDeleteLora }) {
+    const [fetched, setFetched] = useState([]);
+    // A caller that already keeps the list (and refreshes it, e.g. after a
+    // delete) passes it in; otherwise the stack fetches its own.
+    const available = loras || fetched;
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
     const [dragIndex, setDragIndex] = useState(null);
@@ -134,14 +141,15 @@ export default function LoraStack({ selectedModel, value, onChange }) {
     }, [submenu, listScroll]);
 
     useEffect(() => {
+        if (loras) return undefined;
         let cancelled = false;
         setLoading(true);
         api.get('/api/loras')
-            .then(r => { if (!cancelled) setAvailable(r.data.loras || []); })
+            .then(r => { if (!cancelled) setFetched(r.data.loras || []); })
             .catch(e => { if (!cancelled) setError(e.response?.data?.error || e.message); })
             .finally(() => { if (!cancelled) setLoading(false); });
         return () => { cancelled = true; };
-    }, []);
+    }, [loras]);
 
     // LoRAs compatible with the current generation model. A LoRA trained
     // against `*-base` is compatible with both that base and its distilled
@@ -328,6 +336,25 @@ export default function LoraStack({ selectedModel, value, onChange }) {
                                                                 )}
                                                             </Stack>
                                                         </Box>
+                                                        {onDeleteLora && (
+                                                            <Tooltip title={TIPS.perf.deleteLora}>
+                                                                <IconButton
+                                                                    size="small"
+                                                                    aria-label={`Delete LoRA ${l.name}`}
+                                                                    onMouseDown={(e) => { e.stopPropagation(); e.preventDefault(); }}
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        e.preventDefault();
+                                                                        setOpenSlot(null);
+                                                                        closeSubmenu();
+                                                                        onDeleteLora(l.name);
+                                                                    }}
+                                                                    sx={{ color: 'text.disabled', '&:hover': { color: 'error.main' } }}
+                                                                >
+                                                                    <RemoveIcon size={14} />
+                                                                </IconButton>
+                                                            </Tooltip>
+                                                        )}
                                                         {multi && <ChevronRightIcon size={14} style={{ opacity: 0.5, flexShrink: 0 }} />}
                                                     </Box>
                                                 </MenuItem>
