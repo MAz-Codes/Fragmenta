@@ -3325,6 +3325,28 @@ export const performancePanelStyles = {
         color: 'text.secondary',
         fontVariantNumeric: 'tabular-nums',
     },
+    // Cue level: a small knob with its readout, under the meters.
+    cueLevelRow: {
+        display: 'flex',
+        alignItems: 'center',
+        gap: 1.25,
+        mt: 0.5,
+    },
+    cueLevelReadouts: {
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'flex-start',
+        gap: '1px',
+        minWidth: 58,
+    },
+    cueLevelValue: {
+        fontFamily: FONT_DISPLAY,
+        fontSize: '0.875rem',
+        fontWeight: 600,
+        fontVariantNumeric: 'tabular-nums',
+        color: 'text.primary',
+        lineHeight: 1.1,
+    },
     masterTransport: {
         display: 'flex',
         flexDirection: 'column',

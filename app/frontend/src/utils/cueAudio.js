@@ -18,6 +18,10 @@ let currentSinkId = '';
 let cueSplitter = null;
 let cueMerger = null;
 let currentCuePair = 0;
+// Cue level (the knob under the master meters). One gain for the context's
+// life, ahead of the splitter, so graph rebuilds keep it.
+let cueLevel = null;
+let currentCueGain = 1;
 
 export function isCueSupported() {
     try {
@@ -54,7 +58,13 @@ function buildCueGraph() {
     try { ctx.destination.channelInterpretation = 'discrete'; } catch { /* older builds */ }
 
     const channels = Math.max(2, ctx.destination.maxChannelCount || 2);
+    if (!cueLevel) {
+        cueLevel = ctx.createGain();
+        cueLevel.gain.value = currentCueGain;
+    }
+    try { cueLevel.disconnect(); } catch { /* ok */ }
     cueSplitter = ctx.createChannelSplitter(2);
+    cueLevel.connect(cueSplitter);
     cueMerger = ctx.createChannelMerger(channels);
     cueMerger.connect(ctx.destination);
     wireCuePair(currentCuePair);
@@ -64,8 +74,16 @@ function buildCueGraph() {
     // doesn't go silent.
     if (currentSourceFade) {
         try { currentSourceFade.disconnect(); } catch { /* ok */ }
-        try { currentSourceFade.connect(cueSplitter); } catch { /* ok */ }
+        try { currentSourceFade.connect(cueLevel); } catch { /* ok */ }
     }
+}
+
+/** Public: the cue output's level as a linear gain (0 = silent). Remembered
+ *  before the context exists; changes glide over ~20 ms so turning the knob
+ *  doesn't zipper. */
+export function setCueGain(gain) {
+    currentCueGain = Math.max(0, Number(gain) || 0);
+    if (cueLevel && ctx) cueLevel.gain.setTargetAtTime(currentCueGain, ctx.currentTime, 0.02);
 }
 
 function wireCuePair(pairIdx) {
@@ -160,11 +178,11 @@ export async function playBlob(blob, { onEnded } = {}) {
     // Per-source fade gain so stopCue() can ramp out instead of hard-cut
     // (a hard cut at non-zero samples is what produces the click /
     // crackle when switching fragments rapidly). The fade graph is:
-    //   source → fadeGain → cueSplitter → cueMerger → destination
+    //   source → fadeGain → cueLevel → cueSplitter → cueMerger → destination
     const fadeGain = c.createGain();
     fadeGain.gain.value = 1;
     src.connect(fadeGain);
-    fadeGain.connect(cueSplitter);
+    fadeGain.connect(cueLevel);
 
     const handler = () => {
         if (currentSource === src) {

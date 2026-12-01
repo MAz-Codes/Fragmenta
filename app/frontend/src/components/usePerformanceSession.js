@@ -76,6 +76,7 @@ function defaultSession(channelCount) {
         bpm: 120,
         launchQuantum: 4,
         masterDb: 0,
+        cueDb: 0,
         injectBpm: true,
         linkEnabled: false,
         selectedModel: '',

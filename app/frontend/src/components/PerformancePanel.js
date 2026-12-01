@@ -54,7 +54,7 @@ import { MidiMappable, useMidi, clearMidiConfig } from './MidiContext';
 import { useAudioSettings } from './AudioSettingsContext';
 // setCueOutputPair is aliased: the component has a useState setter of the same
 // name which would otherwise shadow the import and leave cue routing dead.
-import { isCueSupported, listOutputDevices, refreshCueGraph, setCueDevice, setCueOutputPair as applyCueOutputPair } from '../utils/cueAudio';
+import { isCueSupported, listOutputDevices, refreshCueGraph, setCueDevice, setCueGain, setCueOutputPair as applyCueOutputPair } from '../utils/cueAudio';
 import { setMediaOutputDevice } from '../utils/mediaOutput';
 import { filterLorasForModel } from '../utils/loraMatch';
 import {
@@ -174,6 +174,8 @@ function PerformancePanelInner({
     const meterRafRef = useRef(null);
     const [engineReady, setEngineReady] = useState(false);
     const [masterDb, setMasterDb] = useState(session.masterDb ?? MASTER_DB_DEFAULT);
+    // Cue (headphone preview) level, the small knob under the master meters.
+    const [cueDb, setCueDb] = useState(session.cueDb ?? 0);
     const [bpm, setBpm] = useState(session.bpm ?? BPM_DEFAULT);
     const [bpmInput, setBpmInput] = useState(String(session.bpm ?? BPM_DEFAULT));
     const bpmInputFocusedRef = useRef(false);
@@ -391,6 +393,10 @@ function PerformancePanelInner({
     useEffect(() => { updateGlobal('bpm', bpm); }, [bpm, updateGlobal]);
     useEffect(() => { updateGlobal('launchQuantum', launchQuantum); }, [launchQuantum, updateGlobal]);
     useEffect(() => { updateGlobal('masterDb', masterDb); }, [masterDb, updateGlobal]);
+    useEffect(() => {
+        updateGlobal('cueDb', cueDb);
+        setCueGain(dbToGain(cueDb));
+    }, [cueDb, updateGlobal]);
     useEffect(() => { updateGlobal('promptKey', promptKey); }, [promptKey, updateGlobal]);
     useEffect(() => { updateGlobal('promptInjectBpm', promptInjectBpm); }, [promptInjectBpm, updateGlobal]);
     useEffect(() => {
@@ -2109,6 +2115,39 @@ function PerformancePanelInner({
                         ))}
                     </Box>
                     <Typography sx={styles.masterPeakValue}>Peak {formatDb(peakLabelDb)} dB</Typography>
+
+                    {/* Cue output level, same taper as the master. Double-click: 0 dB. */}
+                    <Box sx={styles.cueLevelRow}>
+                        <MidiMappable
+                            id="master.cue"
+                            label="Cue Level"
+                            kind="continuous"
+                            curve="fader"
+                            min={MASTER_DB_MIN}
+                            max={MASTER_DB_MAX}
+                            value={cueDb}
+                            onChange={(v) => setCueDb(v)}
+                        >
+                            <RotaryKnob
+                                value={faderDbToPos(cueDb)}
+                                min={0}
+                                max={1}
+                                step={0.005}
+                                detent={0}
+                                center={FADER_UNITY_POS}
+                                origin={0}
+                                size={40}
+                                valueInside={false}
+                                ariaLabel="Cue output level"
+                                format={(pos) => `${formatDb(faderPosToDb(pos))} dB`}
+                                onChange={(pos) => setCueDb(faderPosToDb(pos))}
+                            />
+                        </MidiMappable>
+                        <Box sx={styles.cueLevelReadouts}>
+                            <Typography sx={styles.cueLevelValue}>{formatDb(cueDb)} dB</Typography>
+                            <Typography sx={styles.masterCaption}>Cue</Typography>
+                        </Box>
+                    </Box>
 
                     {/* Master FX pickers — Reverb IR and Delay division.
                         No wet sliders: the shared FX run always-on, and the
