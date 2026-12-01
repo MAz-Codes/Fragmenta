@@ -3118,6 +3118,38 @@ def delete_project_route(name):
     return jsonify({'name': name, 'deleted': True})
 
 
+@app.route('/api/projects/<name>/open-folder', methods=['POST'])
+def open_project_folder_route(name):
+    """Open the project's folder in the system file manager."""
+    import subprocess
+    import platform
+    from app.backend.data.projects import project_path
+    try:
+        folder = project_path(name)
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    if not folder.is_dir():
+        return jsonify({'error': f"Project not found: {name}"}), 404
+    if _is_headless():
+        return jsonify({
+            "success": False,
+            "headless": True,
+            "message": "Opening a folder isn't available in the web/Docker version.",
+        })
+    try:
+        system = platform.system()
+        if system == "Windows":
+            subprocess.run(["explorer", str(folder)])
+        elif system == "Darwin":
+            subprocess.run(["open", str(folder)])
+        else:
+            subprocess.run(["xdg-open", str(folder)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return jsonify({"success": True})
+    except Exception as exc:
+        logger.error("Error opening project folder %s: %s", name, exc)
+        return jsonify({"success": False, "error": str(exc)}), 500
+
+
 @app.route('/api/folder-scan', methods=['POST'])
 def folder_scan_route():
     """Count the audio in a folder before committing to ingesting it.

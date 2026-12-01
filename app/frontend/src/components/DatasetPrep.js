@@ -516,6 +516,13 @@ export default function DatasetPrep({ onOpenCheckpointManager, isDocker = false 
         });
     }
 
+    async function handleOpenProjectFolder() {
+        if (!project) return;
+        try {
+            await api.post(`/api/projects/${encodeURIComponent(project.name)}/open-folder`);
+        } catch (e) { setError(extractError(e, 'Could not open the project folder')); }
+    }
+
     function handleDeleteProject(name) {
         if (!name) return;
         setConfirm({
@@ -752,6 +759,7 @@ export default function DatasetPrep({ onOpenCheckpointManager, isDocker = false 
                         onCommit={handleCommit}
                         onDiscard={handleDiscard}
                         onAddAudio={() => setIngestOpen(true)}
+                        onOpenFolder={isDocker ? undefined : handleOpenProjectFolder}
                         onClose={handleCloseProject}
                         disabled={annotateBusy}
                     />
@@ -1642,7 +1650,7 @@ function LoadProjectDialog({ open, projects, currentName, onClose, onLoad, onDel
     );
 }
 
-function ProjectHeader({ project, onSave, onCommit, onDiscard, onAddAudio, onClose, disabled }) {
+function ProjectHeader({ project, onSave, onCommit, onDiscard, onAddAudio, onOpenFolder, onClose, disabled }) {
     const stateLabel = (() => {
         if (project.dirty && project.has_unsaved_changes) return 'Unsaved changes';
         if (project.dirty && !project.has_unsaved_changes) return 'Draft saved · dataset not created';
@@ -1673,6 +1681,18 @@ function ProjectHeader({ project, onSave, onCommit, onDiscard, onAddAudio, onClo
                 >
                     Add audio
                 </Button>
+                {onOpenFolder && (
+                    <Tooltip title={TIPS.dataset.openOnDisk}>
+                        <Button
+                            variant="outlined"
+                            size="small"
+                            startIcon={<FolderOpenIcon size={16} />}
+                            onClick={onOpenFolder}
+                        >
+                            Open on disk
+                        </Button>
+                    </Tooltip>
+                )}
                 <Tooltip title={TIPS.dataset.discardChanges}>
                     <span>
                         <Button
