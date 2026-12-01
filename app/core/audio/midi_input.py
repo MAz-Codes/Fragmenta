@@ -17,6 +17,7 @@ import ctypes
 import glob
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -64,7 +65,8 @@ except Exception:  # pragma: no cover - import guard
         _RTMIDI_OK = False
 
 _lock = threading.Lock()
-_inputs: Dict[str, Any] = {}         # open ports: name -> rtmidi.MidiIn
+_inputs: Dict[str, Any] = {}         # open ports: id -> rtmidi.MidiIn
+_raw_names: Dict[str, str] = {}      # open ports: id -> the system's name when opened
 _subscribers: List["queue.Queue"] = []
 
 
@@ -112,18 +114,54 @@ def is_available() -> bool:
     return _RTMIDI_OK
 
 
+# The system's port names carry a number that can change when a device is
+# unplugged and plugged back in: WinMM appends the port's index
+# ("Midi Fighter Twister 0" -> "... 1") and ALSA its client:port
+# ("...:Midi Fighter Twister MIDI 1 24:0" -> "... 28:0"). The id leaves that
+# number out, so a replugged device is the same device, and its saved
+# selection, channel filter and mappings still apply. Two identical devices
+# get " (2)", " (3)" in the order the system lists them.
+_SUFFIX = {"win32": re.compile(r"\s\d+$"), "linux": re.compile(r"\s\d+:\d+$")}
+
+
+def stable_id(raw: str, platform: Optional[str] = None) -> str:
+    """The system's port name without its changing number."""
+    plat = platform or ("linux" if sys.platform.startswith("linux") else sys.platform)
+    rule = _SUFFIX.get(plat)
+    return rule.sub("", raw) if rule else raw
+
+
+def _port_table(raw_names: List[str], platform: Optional[str] = None) -> List[Dict[str, Any]]:
+    seen: Dict[str, int] = {}
+    table = []
+    for index, raw in enumerate(raw_names):
+        base = stable_id(raw, platform)
+        seen[base] = seen.get(base, 0) + 1
+        pid = base if seen[base] == 1 else f"{base} ({seen[base]})"
+        table.append({"id": pid, "name": pid, "index": index, "raw": raw})
+    return table
+
+
+def _present_ports() -> List[Dict[str, Any]]:
+    probe = rtmidi.MidiIn()
+    try:
+        return _port_table(probe.get_ports())
+    finally:
+        probe.delete()
+
+
 def list_inputs() -> List[Dict[str, Any]]:
-    """Enumerate input ports. `id` is the port name (stable across index
-    shuffles); `index` is its current rtmidi index."""
+    """Enumerate input ports. `id` is the port's name without the number the
+    system may change on a replug; `index` is its current rtmidi index."""
     if not _RTMIDI_OK:
         return []
     _ensure_coremidi_runloop()
-    mi = rtmidi.MidiIn()
+    if not _rtmidi_guard.acquire(timeout=_GUARD_TIMEOUT):
+        raise TimeoutError("The MIDI system isn't answering.")
     try:
-        names = mi.get_ports()
+        return _present_ports()
     finally:
-        mi.delete()
-    return [{"id": name, "name": name, "index": i} for i, name in enumerate(names)]
+        _rtmidi_guard.release()
 
 
 def current_ports() -> List[str]:
@@ -147,19 +185,22 @@ def _on_message(event, port=None) -> None:
             pass  # slow consumer — drop rather than block the MIDI thread
 
 
-# Serializes whole select operations (close + enumerate + open + assign).
+# Serializes every call into the MIDI system (enumerate, open, close).
 # Distinct from `_lock`, which only guards quick state reads/writes and is
-# taken inside the close path (holding it across the whole select would
-# deadlock). Without this, two concurrent /api/midi/select calls interleave
-# and the losing MidiIn leaks open with a live callback — its events keep
-# flowing alongside the winning port's until process exit.
-_select_lock = threading.Lock()
+# taken inside the close path. Without it, two concurrent /api/midi/select
+# calls interleave and the losing MidiIn leaks open with a live callback, and
+# on Windows the device list polled from Settings ran into an open or close
+# in progress. Waiting for it times out, so a MIDI driver that stops answering
+# fails that one request instead of tying up the backend.
+_rtmidi_guard = threading.Lock()
+_GUARD_TIMEOUT = 10.0
 
 
 def _close_locked(name: str) -> None:
-    """Close one port. Caller must hold _select_lock."""
+    """Close one port. Caller must hold _rtmidi_guard."""
     with _lock:
         mi = _inputs.pop(name, None)
+        _raw_names.pop(name, None)
     if mi is None:
         return
     for step in (mi.cancel_callback, mi.close_port, mi.delete):
@@ -171,14 +212,26 @@ def _close_locked(name: str) -> None:
 
 def close_input() -> None:
     """Close every open port."""
-    with _select_lock:
+    if not _rtmidi_guard.acquire(timeout=_GUARD_TIMEOUT):
+        return
+    try:
         for name in current_ports():
             _close_locked(name)
+    finally:
+        _rtmidi_guard.release()
+
+
+def migrate_ids(saved: List[str], platform: Optional[str] = None) -> Dict[str, str]:
+    """Ids saved before the number was left out -> today's ids. Only for a
+    one-time move of an old selection; today's ids may themselves end in a
+    number that belongs to the device's name."""
+    return {old: stable_id(old, platform) for old in saved if stable_id(old, platform) != old}
 
 
 def open_inputs(port_ids: List[str]) -> Dict[str, List[str]]:
-    """Listen to exactly these ports (by name): close the others, open the new
-    ones. Returns the ports now open, the ones not plugged in, and the ones
+    """Listen to exactly these ports (by id): close the others, open the new
+    ones. A port that was unplugged is closed, so plugging it back in opens it
+    afresh. Returns the ports now open, the ones not plugged in, and the ones
     that are plugged in but wouldn't open (on Windows, another app holding
     the port)."""
     result: Dict[str, List[str]] = {"open": [], "missing": [], "failed": []}
@@ -186,25 +239,27 @@ def open_inputs(port_ids: List[str]) -> Dict[str, List[str]]:
         return result
     _ensure_coremidi_runloop()
     wanted = [p for p in dict.fromkeys(port_ids) if p]
-    with _select_lock:
+    if not _rtmidi_guard.acquire(timeout=_GUARD_TIMEOUT):
+        result["failed"] = wanted
+        return result
+    try:
+        present = {p["id"]: p for p in _present_ports()}
         for name in current_ports():
-            if name not in wanted:
+            port = present.get(name)
+            # Gone, or back under a new system name: its handle is dead.
+            if name not in wanted or port is None or port["raw"] != _raw_names.get(name):
                 _close_locked(name)
 
-        probe = rtmidi.MidiIn()
-        try:
-            present = probe.get_ports()
-        finally:
-            probe.delete()
         for name in wanted:
             if name in current_ports():
                 continue
-            if name not in present:
+            port = present.get(name)
+            if port is None:
                 result["missing"].append(name)
                 continue
             mi = rtmidi.MidiIn()
             try:
-                mi.open_port(present.index(name))
+                mi.open_port(port["index"])
             except Exception:
                 mi.delete()
                 result["failed"].append(name)
@@ -215,6 +270,9 @@ def open_inputs(port_ids: List[str]) -> Dict[str, List[str]]:
             mi.set_callback(_on_message, name)
             with _lock:
                 _inputs[name] = mi
+                _raw_names[name] = port["raw"]
+    finally:
+        _rtmidi_guard.release()
     result["open"] = current_ports()
     return result
 

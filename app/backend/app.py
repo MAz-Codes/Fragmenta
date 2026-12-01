@@ -3797,9 +3797,14 @@ def clap_unload_route():
 @app.route('/api/midi/devices', methods=['GET'])
 def midi_devices():
     from app.core.audio import midi_input
+    try:
+        inputs = midi_input.list_inputs()
+    except TimeoutError:
+        # Busy opening or closing a port: the page keeps the list it has.
+        inputs = None
     return jsonify({
         "available": midi_input.is_available(),
-        "inputs": midi_input.list_inputs(),
+        "inputs": inputs,
         "open": midi_input.current_ports(),
     })
 
@@ -3818,6 +3823,18 @@ def midi_select():
     if not isinstance(port_ids, list) or not all(isinstance(p, str) for p in port_ids):
         return jsonify(APIResponse.error("port_ids must be a list of port names.", status_code=400)), 400
     return jsonify(midi_input.open_inputs(port_ids))
+
+
+@app.route('/api/midi/stable-ids', methods=['POST'])
+def midi_stable_ids():
+    """Device names saved before ports were known by a name without the
+    system's changing number -> today's names, for a one-time move of the
+    saved selection, channel filters and mappings. Body: {ids: [...]}."""
+    from app.core.audio import midi_input
+    ids = (request.get_json(silent=True) or {}).get('ids')
+    if not isinstance(ids, list) or not all(isinstance(p, str) for p in ids):
+        return jsonify(APIResponse.error("ids must be a list of port names.", status_code=400)), 400
+    return jsonify({"renamed": midi_input.migrate_ids(ids)})
 
 
 # --- Performance state in the data folder ----------------------------------
