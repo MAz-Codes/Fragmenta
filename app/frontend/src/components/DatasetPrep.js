@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
     Accordion,
     AccordionDetails,
@@ -67,6 +67,7 @@ import api from '../api';
 import PreEncodeProgress from './PreEncodeProgress';
 import RailSection from './RailSection';
 import AnnotationImportDialog, { ANNOTATION_FILE_TYPES } from './AnnotationImportDialog';
+import SliceDialog from './SliceDialog';
 import { extractError } from '../utils/errors';
 import { paintWave } from '../utils/performanceAudio';
 import { appStyles, datasetStyles, waveColor } from '../theme';
@@ -517,6 +518,13 @@ export default function DatasetPrep({ onOpenCheckpointManager, isDocker = false 
         });
     }
 
+    async function handleOpenProjectFolder() {
+        if (!project) return;
+        try {
+            await api.post(`/api/projects/${encodeURIComponent(project.name)}/open-folder`);
+        } catch (e) { setError(extractError(e, 'Could not open the project folder')); }
+    }
+
     function handleDeleteProject(name) {
         if (!name) return;
         setConfirm({
@@ -753,6 +761,7 @@ export default function DatasetPrep({ onOpenCheckpointManager, isDocker = false 
                         onCommit={handleCommit}
                         onDiscard={handleDiscard}
                         onAddAudio={() => setIngestOpen(true)}
+                        onOpenFolder={isDocker ? undefined : handleOpenProjectFolder}
                         onClose={handleCloseProject}
                         disabled={annotateBusy}
                     />
@@ -825,7 +834,8 @@ export default function DatasetPrep({ onOpenCheckpointManager, isDocker = false 
                                 onAnnotate={(fname) => handleAnnotate([fname], { skip_existing: false })}
                                 onDelete={handleClipDelete}
                                 onSlice={(fname) => {
-                                    if (playingFile === fname) stopPlayback();
+                                    // The dialog plays the clip itself, so nothing else may.
+                                    if (playingFile) stopPlayback();
                                     setSliceTarget(fname);
                                 }}
                                 selectedFiles={selectedFiles}
@@ -957,7 +967,6 @@ export default function DatasetPrep({ onOpenCheckpointManager, isDocker = false 
             <IngestDialog
                 open={ingestOpen}
                 projectName={project?.name}
-                ingestMode={project?.ingest_mode}
                 isDocker={isDocker}
                 onClose={() => setIngestOpen(false)}
                 onIngested={async () => {
@@ -1088,6 +1097,7 @@ function PromptInjector({ clipCount, selectedCount, undoDepth, onInject, onUndo,
         setBusy(true);
         try {
             await onInject({ text: trimmed, mode, scope });
+            setText('');
         } catch (e) {
             onError(extractError(e, 'Inject failed'));
         } finally {
@@ -1643,7 +1653,7 @@ function LoadProjectDialog({ open, projects, currentName, onClose, onLoad, onDel
     );
 }
 
-function ProjectHeader({ project, onSave, onCommit, onDiscard, onAddAudio, onClose, disabled }) {
+function ProjectHeader({ project, onSave, onCommit, onDiscard, onAddAudio, onOpenFolder, onClose, disabled }) {
     const stateLabel = (() => {
         if (project.dirty && project.has_unsaved_changes) return 'Unsaved changes';
         if (project.dirty && !project.has_unsaved_changes) return 'Draft saved · dataset not created';
@@ -1674,6 +1684,18 @@ function ProjectHeader({ project, onSave, onCommit, onDiscard, onAddAudio, onClo
                 >
                     Add audio
                 </Button>
+                {onOpenFolder && (
+                    <Tooltip title={TIPS.dataset.openOnDisk}>
+                        <Button
+                            variant="outlined"
+                            size="small"
+                            startIcon={<FolderOpenIcon size={16} />}
+                            onClick={onOpenFolder}
+                        >
+                            Open on disk
+                        </Button>
+                    </Tooltip>
+                )}
                 <Tooltip title={TIPS.dataset.discardChanges}>
                     <span>
                         <Button
@@ -1852,6 +1874,8 @@ function HealthSection({ health, onSelectFiles }) {
     );
 }
 
+const PEAKS_FETCH_DELAY_MS = 150;
+
 function Waveform({ projectName, fileName, isActive, progress, onSeek, colorIndex = 0 }) {
     const canvasRef = useRef(null);
     const theme = useTheme();
@@ -1865,10 +1889,14 @@ function Waveform({ projectName, fileName, isActive, progress, onSeek, colorInde
         setFailed(false);
         if (!projectName || !fileName) return;
         const url = `/api/projects/${encodeURIComponent(projectName)}/clip/${encodeURIComponent(fileName)}/peaks?n=400`;
-        api.get(url)
-            .then(({ data }) => { if (!cancelled) setPeaks(data?.peaks || []); })
-            .catch(() => { if (!cancelled) setFailed(true); });
-        return () => { cancelled = true; };
+        // A short wait: a row that only passes through on a fast scroll is
+        // gone again before the server is asked to decode its file.
+        const timer = setTimeout(() => {
+            api.get(url)
+                .then(({ data }) => { if (!cancelled) setPeaks(data?.peaks || []); })
+                .catch(() => { if (!cancelled) setFailed(true); });
+        }, PEAKS_FETCH_DELAY_MS);
+        return () => { cancelled = true; clearTimeout(timer); };
     }, [projectName, fileName]);
 
     // The cell's width follows the window, so redraw when it changes.
@@ -1970,6 +1998,102 @@ function Waveform({ projectName, fileName, isActive, progress, onSeek, colorInde
     );
 }
 
+// A project can hold thousands of clips, so the table only mounts the rows
+// near the viewport; spacer rows stand in for the rest and keep the scrollbar
+// honest. Row height is measured once per table width and treated as uniform:
+// a taller row (long prompt, wrapped name) just shifts what follows it, which
+// the overscan covers.
+const CLIP_ROW_ESTIMATE = 100;
+const CLIP_ROW_OVERSCAN = 8;
+
+function scrollParent(el) {
+    for (let node = el.parentElement; node; node = node.parentElement) {
+        const { overflowY } = window.getComputedStyle(node);
+        if ((overflowY === 'auto' || overflowY === 'scroll') && node.scrollHeight > node.clientHeight) return node;
+    }
+    return null;
+}
+
+function useClipWindow(count) {
+    const bodyRef = useRef(null);
+    const rowHeightRef = useRef(0);
+    const measuredWidthRef = useRef(0);
+    const [range, setRange] = useState(() => ({ start: 0, end: Math.min(count, 30), rowHeight: CLIP_ROW_ESTIMATE }));
+
+    useLayoutEffect(() => {
+        const body = bodyRef.current;
+        if (!body) return undefined;
+        let raf = 0;
+
+        const update = () => {
+            raf = 0;
+            const bodyRect = body.getBoundingClientRect();
+            // Small windows zoom the page, so on-screen pixels and layout
+            // pixels differ; the spacers are sized in layout pixels.
+            const scale = body.offsetHeight > 0 && bodyRect.height > 0 ? bodyRect.height / body.offsetHeight : 1;
+            // Two neighbouring rows give the pitch, spacing included.
+            if (!rowHeightRef.current || measuredWidthRef.current !== body.offsetWidth) {
+                const rows = body.querySelectorAll('tr[data-clip-index]');
+                if (rows.length >= 2) {
+                    const pitch = (rows[1].getBoundingClientRect().top - rows[0].getBoundingClientRect().top) / scale;
+                    if (pitch > 0) {
+                        rowHeightRef.current = pitch;
+                        measuredWidthRef.current = body.offsetWidth;
+                    }
+                }
+            }
+            const rowHeight = rowHeightRef.current || CLIP_ROW_ESTIMATE;
+            const scroller = scrollParent(body);
+            const box = scroller ? scroller.getBoundingClientRect() : null;
+            const viewTop = Math.max(0, box ? box.top : 0);
+            const viewBottom = Math.min(window.innerHeight, box ? box.bottom : window.innerHeight);
+            const above = (viewTop - bodyRect.top) / scale;
+            const start = Math.max(0, Math.min(count, Math.floor(above / rowHeight) - CLIP_ROW_OVERSCAN));
+            const end = Math.max(start, Math.min(count,
+                Math.ceil((above + Math.max(0, viewBottom - viewTop) / scale) / rowHeight) + CLIP_ROW_OVERSCAN));
+
+            // A prompt being typed commits on blur; blur it before its row
+            // scrolls out of the window, or the draft goes with the row.
+            const active = document.activeElement;
+            if (active && body.contains(active)) {
+                const row = active.closest('tr[data-clip-index]');
+                const index = row ? Number(row.getAttribute('data-clip-index')) : -1;
+                if (index >= 0 && (index < start || index >= end)) active.blur();
+            }
+            setRange((prev) => (prev.start === start && prev.end === end && prev.rowHeight === rowHeight
+                ? prev : { start, end, rowHeight }));
+        };
+        const schedule = () => { if (!raf) raf = requestAnimationFrame(update); };
+
+        update();
+        // Capture phase: whichever ancestor scrolls, the table hears it.
+        document.addEventListener('scroll', schedule, { capture: true, passive: true });
+        window.addEventListener('resize', schedule);
+        const ro = new ResizeObserver(schedule);
+        ro.observe(body);
+        return () => {
+            if (raf) cancelAnimationFrame(raf);
+            document.removeEventListener('scroll', schedule, { capture: true });
+            window.removeEventListener('resize', schedule);
+            ro.disconnect();
+        };
+    }, [count]);
+
+    const { rowHeight } = range;
+    const start = Math.min(range.start, count);
+    const end = Math.min(Math.max(range.end, start), count);
+    return { bodyRef, start, end, padTop: start * rowHeight, padBottom: (count - end) * rowHeight };
+}
+
+function ClipSpacerRow({ height }) {
+    if (!(height > 0)) return null;
+    return (
+        <tr aria-hidden="true">
+            <td colSpan={4} style={{ height, padding: 0, border: 0 }} />
+        </tr>
+    );
+}
+
 // The annotation tools used to ride above this table as a `toolbar` prop;
 // they now live in the InspectorRail beside it, so the table renders nothing
 // but the table.
@@ -1977,6 +2101,7 @@ function ClipTable({ projectName, clips, playingFile, playProgress, onPlayToggle
     const totalSelected = selectedFiles ? selectedFiles.size : 0;
     const allSelected = clips && clips.length > 0 && totalSelected === clips.length;
     const partiallySelected = totalSelected > 0 && !allSelected;
+    const { bodyRef, start, end, padTop, padBottom } = useClipWindow(clips ? clips.length : 0);
     if (!clips || clips.length === 0) {
         return (
             <Paper variant="outlined" sx={{ borderRadius: '24px', overflow: 'hidden' }}>
@@ -2008,11 +2133,12 @@ function ClipTable({ projectName, clips, playingFile, playProgress, onPlayToggle
                             <TableCell sx={{ width: 132, textAlign: 'right' }}>Actions</TableCell>
                         </TableRow>
                     </TableHead>
-                    <TableBody>
-                        {clips.map((c, i) => (
+                    <TableBody ref={bodyRef}>
+                        <ClipSpacerRow height={padTop} />
+                        {clips.slice(start, end).map((c, k) => (
                             <ClipRow
                                 key={c.file_name}
-                                colorIndex={i}
+                                colorIndex={start + k}
                                 projectName={projectName}
                                 clip={c}
                                 isPlaying={playingFile === c.file_name}
@@ -2028,6 +2154,7 @@ function ClipTable({ projectName, clips, playingFile, playProgress, onPlayToggle
                                 disabled={disabled}
                             />
                         ))}
+                        <ClipSpacerRow height={padBottom} />
                     </TableBody>
                 </Table>
             </TableContainer>
@@ -2047,7 +2174,7 @@ const ClipRow = React.memo(function ClipRow({ projectName, clip, colorIndex, isP
     const dirty = draft !== clip.prompt;
 
     return (
-        <TableRow hover selected={selected} sx={datasetStyles.clipRow(isPlaying)}>
+        <TableRow hover selected={selected} data-clip-index={colorIndex} sx={datasetStyles.clipRow(isPlaying)}>
             <TableCell padding="checkbox">
                 <Checkbox
                     size="small"
@@ -2152,6 +2279,7 @@ const ClipRow = React.memo(function ClipRow({ projectName, clip, colorIndex, isP
     if (prev.clip !== next.clip) return false;
     if (prev.disabled !== next.disabled) return false;
     if (prev.projectName !== next.projectName) return false;
+    if (prev.colorIndex !== next.colorIndex) return false;
     if (prev.isPlaying !== next.isPlaying) return false;
     if (prev.selected !== next.selected) return false;
     // playProgress only matters when this row is the active one — inactive
@@ -2233,14 +2361,17 @@ const fmtBytes = (n) => {
  *
  * Choosing the folder is the whole job, so it's the only thing on screen
  * until it's done — and once a folder is picked the dialog says what's
- * actually in it rather than echoing back a path. The copy/symlink choice
- * follows, prefilled from the project's last ingest (the backend has stored
- * it all along) and phrased by what it costs you, using the real size of the
- * folder you just chose.
+ * actually in it rather than echoing back a path. The copy/link choice
+ * follows, Link ticked, phrased by what it costs you, using the real size of
+ * the folder you just chose.
  */
-function IngestDialog({ open, projectName, ingestMode, onClose, onIngested, isDocker = false }) {
+function IngestDialog({ open, projectName, onClose, onIngested, isDocker = false }) {
     const [folder, setFolder] = useState('');
-    const [mode, setMode] = useState(ingestMode || 'copy');
+    // Linking is the default (You, 1 Dec): it costs no disk. Where a link
+    // can't be made (Windows without Developer Mode) the backend copies.
+    // Docker always copies, so it never offers the choice.
+    const defaultMode = isDocker ? 'copy' : 'symlink';
+    const [mode, setMode] = useState(defaultMode);
     const [scan, setScan] = useState(null);      // { file_count, total_bytes }
     const [scanning, setScanning] = useState(false);
     const [busy, setBusy] = useState(false);
@@ -2253,13 +2384,11 @@ function IngestDialog({ open, projectName, ingestMode, onClose, onIngested, isDo
         if (open) {
             setFolder('');
             setScan(null);
-            // The project remembers how you last brought audio in; don't make
-            // the user re-answer a question the backend already stored.
-            setMode(ingestMode || 'copy');
+            setMode(defaultMode);
             setDialogError('');
             setUploadInfo('');
         }
-    }, [open, ingestMode]);
+    }, [open, defaultMode]);
 
     // What's actually in there — counted with the same walker the ingest
     // uses, so the number on the button is the number you'll get.
@@ -2486,126 +2615,6 @@ function IngestDialog({ open, projectName, ingestMode, onClose, onIngested, isDo
                         : count != null
                             ? `Add ${count} clip${count === 1 ? '' : 's'}`
                             : 'Add'}
-                </Button>
-            </DialogActions>
-        </Dialog>
-    );
-}
-
-function SliceDialog({ open, projectName, fileName, onClose, onSliced }) {
-    const [target, setTarget] = useState(30);
-    const [overlap, setOverlap] = useState(0);
-    const [strategy, setStrategy] = useState('hard');
-    const [duration, setDuration] = useState(null);
-    const [busy, setBusy] = useState(false);
-    const [dialogError, setDialogError] = useState('');
-
-    useEffect(() => {
-        if (!open) return;
-        setTarget(30);
-        setOverlap(0);
-        setStrategy('hard');
-        setDialogError('');
-        setDuration(null);
-        if (!projectName || !fileName) return;
-        // Reuse the peaks endpoint to pull duration cheaply (cached server-side).
-        api.get(`/api/projects/${encodeURIComponent(projectName)}/clip/${encodeURIComponent(fileName)}/peaks?n=20`)
-            .then(({ data }) => setDuration(data?.duration || null))
-            .catch(() => setDuration(null));
-    }, [open, projectName, fileName]);
-
-    const stepSec = Math.max(0.5, target - overlap);
-    const estChildren = duration && target > 0 ? Math.max(1, Math.ceil(duration / stepSec)) : null;
-    const tooShort = duration !== null && duration <= target;
-
-    async function submit() {
-        setBusy(true);
-        setDialogError('');
-        try {
-            await api.post(
-                `/api/projects/${encodeURIComponent(projectName)}/clip/${encodeURIComponent(fileName)}/slice`,
-                { target_duration: target, overlap_sec: overlap, strategy },
-            );
-            await onSliced();
-            onClose();
-        } catch (e) {
-            setDialogError(extractError(e, 'Slice failed'));
-        } finally {
-            setBusy(false);
-        }
-    }
-
-    return (
-        <Dialog open={open} onClose={busy ? undefined : onClose} maxWidth="sm" fullWidth>
-            <DialogTitle>Slice {fileName || ''}</DialogTitle>
-            <DialogContent>
-                <Stack spacing={2.5} sx={{ pt: 1 }}>
-                    <Typography variant="body2" color="text.secondary">
-                        The original file will be replaced by the children on disk. Children inherit this clip's annotation. They stay in the project until you Create Dataset (Delete reverts them).
-                    </Typography>
-
-                    <Stack direction="row" spacing={2}>
-                        <TextField
-                            label="Target duration (sec)"
-                            type="number"
-                            size="small"
-                            value={target}
-                            onChange={(e) => setTarget(Math.max(0.5, parseFloat(e.target.value) || 0))}
-                            inputProps={{ step: 0.5, min: 0.5, max: 60 }}
-                            fullWidth
-                        />
-                        <TextField
-                            label="Overlap (sec)"
-                            type="number"
-                            size="small"
-                            value={overlap}
-                            onChange={(e) => setOverlap(Math.max(0, parseFloat(e.target.value) || 0))}
-                            inputProps={{ step: 0.1, min: 0, max: Math.max(0, target - 0.5) }}
-                            fullWidth
-                            helperText="Head-overlap on every child after the first"
-                        />
-                    </Stack>
-
-                    <FormControl>
-                        <Typography variant="body2" gutterBottom>Where each cut should land:</Typography>
-                        <RadioGroup value={strategy} onChange={(e) => setStrategy(e.target.value)}>
-                            <FormControlLabel
-                                value="hard"
-                                control={<Radio size="small" />}
-                                label={<Typography variant="body2">Hard cut — exact intervals; fastest, can split mid-note</Typography>}
-                            />
-                            <FormControlLabel
-                                value="transient"
-                                control={<Radio size="small" />}
-                                label={<Typography variant="body2">Transient-aware — snaps each cut to the nearest onset (good for drums / rhythmic)</Typography>}
-                            />
-                            <FormControlLabel
-                                value="silence"
-                                control={<Radio size="small" />}
-                                label={<Typography variant="body2">Silence-aware — snaps to the quietest moment in each window (good for melodic / phrased)</Typography>}
-                            />
-                        </RadioGroup>
-                    </FormControl>
-
-                    {duration !== null && (
-                        <Typography variant="caption" color="text.secondary">
-                            Source: {duration.toFixed(1)}s
-                            {estChildren !== null && !tooShort && ` · ~${estChildren} children at this setting`}
-                            {tooShort && ' · already shorter than the target — nothing to slice'}
-                        </Typography>
-                    )}
-
-                    {dialogError && <Alert severity="error">{dialogError}</Alert>}
-                </Stack>
-            </DialogContent>
-            <DialogActions>
-                <Button onClick={onClose} disabled={busy}>Cancel</Button>
-                <Button
-                    variant="contained"
-                    onClick={submit}
-                    disabled={busy || tooShort || target <= 0 || overlap >= target}
-                >
-                    {busy ? 'Slicing…' : 'Slice'}
                 </Button>
             </DialogActions>
         </Dialog>

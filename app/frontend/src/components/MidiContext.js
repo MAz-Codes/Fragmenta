@@ -16,7 +16,8 @@ import { MIDI_KEY, saveState } from '../utils/performanceStore';
 const STORAGE_KEY = MIDI_KEY;
 
 const DEFAULT_CONFIG = {
-    deviceIds: [],              // every input listened to, by port name
+    portIds: 2,                 // 2 = ports saved by id (name without the system's number)
+    deviceIds: [],              // every input listened to, by port id
     channelFilters: {},         // port name -> channel (1-16); none = any
     takeover: 'jump',           
     mappings: [],              
@@ -45,6 +46,7 @@ function loadConfig() {
         return {
             ...DEFAULT_CONFIG,
             ...parsed,
+            portIds: parsed.portIds ?? 1,
             deviceIds,
             channelFilters,
             mappings: Array.isArray(parsed.mappings) ? parsed.mappings : [],
@@ -113,7 +115,8 @@ export function MidiProvider({ children }) {
         try {
             const { data } = await api.get('/api/midi/devices');
             setSupported(!!data.available);
-            setInputs(Array.isArray(data.inputs) ? data.inputs : []);
+            // null = the backend was busy opening or closing a port; keep the list.
+            if (data.inputs !== null) setInputs(Array.isArray(data.inputs) ? data.inputs : []);
             setPermissionError(data.available
                 ? null
                 : 'Native MIDI is unavailable (python-rtmidi not installed).');
@@ -124,6 +127,36 @@ export function MidiProvider({ children }) {
     }, []);
 
     useEffect(() => { refreshInputs(); }, [refreshInputs]);
+
+    // Ports used to be saved under the system's full name, which on Windows
+    // and Linux carries a number that changes when a device is replugged; the
+    // id leaves it out now. Move the saved devices, channel filters and
+    // mappings over once.
+    useEffect(() => {
+        if (config.portIds === 2) return;
+        const cfg = configRef.current;
+        const ids = [...new Set([
+            ...cfg.deviceIds,
+            ...Object.keys(cfg.channelFilters || {}),
+            ...cfg.mappings.map((m) => m.midi?.port).filter(Boolean),
+        ])];
+        const done = (renamed) => setConfig((prev) => {
+            const to = (id) => renamed[id] || id;
+            return {
+                ...prev,
+                portIds: 2,
+                deviceIds: [...new Set(prev.deviceIds.map(to))],
+                channelFilters: Object.fromEntries(
+                    Object.entries(prev.channelFilters || {}).map(([id, ch]) => [to(id), ch])),
+                mappings: prev.mappings.map((m) => (m.midi?.port
+                    ? { ...m, midi: { ...m.midi, port: to(m.midi.port) } } : m)),
+            };
+        });
+        if (ids.length === 0) { done({}); return; }
+        api.post('/api/midi/stable-ids', { ids })
+            .then(({ data }) => done(data?.renamed || {}))
+            .catch(() => { /* try again next launch */ });
+    }, [config.portIds]);
 
     const captureLearn = useCallback((controlId, midi) => {
         setConfig((prev) => {

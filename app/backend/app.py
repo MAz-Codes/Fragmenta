@@ -3207,6 +3207,38 @@ def delete_project_route(name):
     return jsonify({'name': name, 'deleted': True})
 
 
+@app.route('/api/projects/<name>/open-folder', methods=['POST'])
+def open_project_folder_route(name):
+    """Open the project's folder in the system file manager."""
+    import subprocess
+    import platform
+    from app.backend.data.projects import project_path
+    try:
+        folder = project_path(name)
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    if not folder.is_dir():
+        return jsonify({'error': f"Project not found: {name}"}), 404
+    if _is_headless():
+        return jsonify({
+            "success": False,
+            "headless": True,
+            "message": "Opening a folder isn't available in the web/Docker version.",
+        })
+    try:
+        system = platform.system()
+        if system == "Windows":
+            subprocess.run(["explorer", str(folder)])
+        elif system == "Darwin":
+            subprocess.run(["open", str(folder)])
+        else:
+            subprocess.run(["xdg-open", str(folder)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return jsonify({"success": True})
+    except Exception as exc:
+        logger.error("Error opening project folder %s: %s", name, exc)
+        return jsonify({"success": False, "error": str(exc)}), 500
+
+
 @app.route('/api/folder-scan', methods=['POST'])
 def folder_scan_route():
     """Count the audio in a folder before committing to ingesting it.
@@ -3482,24 +3514,42 @@ def clip_audio_route(name, file_name):
 
 @app.route('/api/projects/<name>/clip/<path:file_name>/slice', methods=['POST'])
 def clip_slice_route(name, file_name):
-    """Split one clip into N children. Body: { target_duration, overlap_sec, strategy }."""
+    """Split one clip into N children.
+
+    Body: { cut_points: [seconds, ...], overlap_sec } for cuts placed by hand,
+    or { target_duration, overlap_sec, strategy } for evenly spaced ones.
+    """
     from app.backend.data.projects import slice_clip
     from app.backend.data.slicing import VALID_STRATEGIES
     payload = request.json or {}
+    cuts = payload.get('cut_points')
+    if cuts is not None:
+        if (not isinstance(cuts, list) or not cuts or len(cuts) > 1000
+                or not all(isinstance(c, (int, float)) and not isinstance(c, bool) for c in cuts)):
+            return jsonify({'error': 'cut_points must be a list of 1 to 1000 numbers (seconds)'}), 400
+        try:
+            overlap = float(payload.get('overlap_sec', 0))
+        except (TypeError, ValueError):
+            return jsonify({'error': 'overlap_sec must be numeric'}), 400
+        if overlap < 0:
+            return jsonify({'error': 'overlap_sec must be >= 0'}), 400
+        target, strategy = 0.0, 'hard'
+    else:
+        try:
+            target = float(payload.get('target_duration', 0))
+            overlap = float(payload.get('overlap_sec', 0))
+            strategy = str(payload.get('strategy', 'hard')).lower()
+        except (TypeError, ValueError):
+            return jsonify({'error': 'target_duration / overlap_sec must be numeric'}), 400
+        if target <= 0 or target > 600:
+            return jsonify({'error': 'target_duration must be in (0, 600]'}), 400
+        if overlap < 0 or overlap >= target:
+            return jsonify({'error': 'overlap_sec must be >= 0 and < target_duration'}), 400
+        if strategy not in VALID_STRATEGIES:
+            return jsonify({'error': f"strategy must be one of {VALID_STRATEGIES}"}), 400
     try:
-        target = float(payload.get('target_duration', 0))
-        overlap = float(payload.get('overlap_sec', 0))
-        strategy = str(payload.get('strategy', 'hard')).lower()
-    except (TypeError, ValueError):
-        return jsonify({'error': 'target_duration / overlap_sec must be numeric'}), 400
-    if target <= 0 or target > 600:
-        return jsonify({'error': 'target_duration must be in (0, 600]'}), 400
-    if overlap < 0 or overlap >= target:
-        return jsonify({'error': 'overlap_sec must be >= 0 and < target_duration'}), 400
-    if strategy not in VALID_STRATEGIES:
-        return jsonify({'error': f"strategy must be one of {VALID_STRATEGIES}"}), 400
-    try:
-        result = slice_clip(name, file_name, target, overlap, strategy)
+        result = slice_clip(name, file_name, target, overlap, strategy,
+                            cut_points=[float(c) for c in cuts] if cuts is not None else None)
     except FileNotFoundError as exc:
         return jsonify({'error': str(exc)}), 404
     except ValueError as exc:
@@ -3508,6 +3558,43 @@ def clip_slice_route(name, file_name):
         logger.exception("Slice failed for %s/%s", name, file_name)
         return jsonify({'error': str(exc)}), 500
     return jsonify(result)
+
+
+@app.route('/api/projects/<name>/clip/<path:file_name>/slice/suggest', methods=['POST'])
+def clip_slice_suggest_route(name, file_name):
+    """Where evenly spaced cuts would land, snapped by `strategy`. Writes
+    nothing. Body: { target_duration, strategy } -> { cuts, duration }."""
+    from app.backend.data.projects import get_session_handle
+    from app.backend.data.slicing import VALID_STRATEGIES, suggest_cuts
+    payload = request.json or {}
+    try:
+        target = float(payload.get('target_duration', 0))
+        strategy = str(payload.get('strategy', 'hard')).lower()
+    except (TypeError, ValueError):
+        return jsonify({'error': 'target_duration must be numeric'}), 400
+    if target <= 0 or target > 600:
+        return jsonify({'error': 'target_duration must be in (0, 600]'}), 400
+    if strategy not in VALID_STRATEGIES:
+        return jsonify({'error': f"strategy must be one of {VALID_STRATEGIES}"}), 400
+    try:
+        session = get_session_handle(name)
+    except FileNotFoundError as exc:
+        return jsonify({'error': str(exc)}), 404
+    with session.lock:
+        clip = session.clips.get(file_name)
+        if clip is None:
+            return jsonify({'error': f"Clip not found: {file_name}"}), 404
+        audio_path = Path(clip.path)
+    if not audio_path.exists():
+        return jsonify({'error': 'Audio file missing on disk'}), 404
+    try:
+        cuts, duration = suggest_cuts(audio_path, target, strategy)
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    except Exception as exc:
+        logger.exception("Slice suggestion failed for %s/%s", name, file_name)
+        return jsonify({'error': str(exc)}), 500
+    return jsonify({'cuts': cuts, 'duration': duration})
 
 
 @app.route('/api/projects/<name>/clip/<path:file_name>/peaks', methods=['GET'])
@@ -3854,9 +3941,14 @@ def clap_unload_route():
 @app.route('/api/midi/devices', methods=['GET'])
 def midi_devices():
     from app.core.audio import midi_input
+    try:
+        inputs = midi_input.list_inputs()
+    except TimeoutError:
+        # Busy opening or closing a port: the page keeps the list it has.
+        inputs = None
     return jsonify({
         "available": midi_input.is_available(),
-        "inputs": midi_input.list_inputs(),
+        "inputs": inputs,
         "open": midi_input.current_ports(),
     })
 
@@ -3875,6 +3967,18 @@ def midi_select():
     if not isinstance(port_ids, list) or not all(isinstance(p, str) for p in port_ids):
         return jsonify(APIResponse.error("port_ids must be a list of port names.", status_code=400)), 400
     return jsonify(midi_input.open_inputs(port_ids))
+
+
+@app.route('/api/midi/stable-ids', methods=['POST'])
+def midi_stable_ids():
+    """Device names saved before ports were known by a name without the
+    system's changing number -> today's names, for a one-time move of the
+    saved selection, channel filters and mappings. Body: {ids: [...]}."""
+    from app.core.audio import midi_input
+    ids = (request.get_json(silent=True) or {}).get('ids')
+    if not isinstance(ids, list) or not all(isinstance(p, str) for p in ids):
+        return jsonify(APIResponse.error("ids must be a list of port names.", status_code=400)), 400
+    return jsonify({"renamed": midi_input.migrate_ids(ids)})
 
 
 # --- Performance state in the data folder ----------------------------------
@@ -4083,6 +4187,8 @@ if __name__ == '__main__':
     flask_debug = os.environ.get('FRAGMENTA_DEBUG', 'false').lower() == 'true'
     # Only the real server checks for updates (not imports or test clients).
     update_check.start_background_checker()
+    from app.core import parent_watch
+    parent_watch.start()
     from app.core.audio import macos_output
     macos_output.start()
     app.run(debug=flask_debug, host=host, port=port, threaded=True, use_reloader=False)

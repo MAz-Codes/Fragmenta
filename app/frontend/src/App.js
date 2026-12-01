@@ -65,6 +65,7 @@ import CheckpointManagerWindow from './components/CheckpointManagerWindow';
 import ConfirmDialog from './components/ConfirmDialog';
 import { hiddenOnMac, bendOnlyOnMac } from './utils/macModels';
 import LoraStack from './components/LoraStack';
+import SecondsField from './components/SecondsField';
 import EditPanel from './components/EditPanel';
 import PreEncodeProgress from './components/PreEncodeProgress';
 import { GENERATION_AUDIO_EDIT } from './features';
@@ -329,8 +330,6 @@ function App() {
     const [randomSeed, setRandomSeed] = useState(true);
     const [seedValue, setSeedValue] = useState('');
     const [availableLoras, setAvailableLoras] = useState([]);
-    const [selectedLora, setSelectedLora] = useState('');
-    const [loraMultiplier, setLoraMultiplier] = useState(1.0);
     const generationAbortRef = useRef(null);
     const stopGenerationRef = useRef(false);
 
@@ -615,13 +614,6 @@ function App() {
     // Dock collapses to a hamburger at the same threshold where the nav
     // rail flips horizontal — keeps the chrome transition unified.
 
-    useEffect(() => {
-        console.log('Model changed:', selectedModel);
-        // Clear the selected LoRA on any model change — a LoRA is bound to a
-        // specific base, and the dropdown re-filters by resolvedBaseModel.
-        setSelectedLora('');
-    }, [selectedModel]);
-
     // Resolve the base SA3 model identity for the currently-selected entry.
     // For a direct base pick it's selectedModel itself; for a fine-tune we
     // read base_model from the training_metadata exposed by /api/models.
@@ -772,12 +764,7 @@ function App() {
     const deleteFineTunedOrLora = async (name, isLora) => {
         try {
             await api.delete(`/api/models/fine-tuned/${encodeURIComponent(name)}`);
-            if (isLora) {
-                // If the deleted LoRA was selected anywhere, clear it.
-                const deletedLora = availableLoras.find(l => l.name === name);
-                const paths = deletedLora ? (deletedLora.all_checkpoints || [deletedLora.path]) : [];
-                if (paths.includes(selectedLora)) setSelectedLora('');
-            } else {
+            if (!isLora) {
                 if (selectedModel === name) {
                     setSelectedModel('');
                 }
@@ -2477,9 +2464,13 @@ function App() {
                                                         valueLabelDisplay="auto"
                                                         aria-label="Duration in seconds"
                                                     />
-                                                    <Typography component="span" sx={appStyles.bigValue}>
-                                                        {generationDuration} s
-                                                    </Typography>
+                                                    <SecondsField
+                                                        value={generationDuration}
+                                                        onChange={setGenerationDuration}
+                                                        min={1}
+                                                        max={getMaxDuration()}
+                                                        ariaLabel="Duration in seconds, type a value"
+                                                    />
                                                 </Box>
                                                 </Tooltip>
 
@@ -2758,12 +2749,8 @@ function App() {
                                     availableModels={availableModels}
                                     baseModels={baseModels}
                                     availableLoras={availableLoras}
-                                    selectedLora={selectedLora}
-                                    loraMultiplier={loraMultiplier}
                                     onSelectModel={setSelectedModel}
                                     onRefreshModels={refreshAllModels}
-                                    onSelectLora={setSelectedLora}
-                                    onLoraMultiplierChange={setLoraMultiplier}
                                     steps={steps}
                                     onStepsChange={setSteps}
                                     randomSeed={randomSeed}

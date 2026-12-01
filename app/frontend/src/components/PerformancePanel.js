@@ -17,7 +17,6 @@ import {
     ButtonBase,
     Menu,
     ListItemText,
-    ListSubheader,
     Dialog,
     DialogTitle,
     DialogContent,
@@ -27,6 +26,8 @@ import {
 } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import RotaryKnob from './RotaryKnob';
+import LoraStack from './LoraStack';
+import { isLoraCompatible } from '../utils/loraMatch';
 import { TIPS } from '../tooltips';
 import Tooltip from './Tooltip';
 import {
@@ -54,9 +55,8 @@ import { MidiMappable, useMidi, clearMidiConfig } from './MidiContext';
 import { useAudioSettings } from './AudioSettingsContext';
 // setCueOutputPair is aliased: the component has a useState setter of the same
 // name which would otherwise shadow the import and leave cue routing dead.
-import { isCueSupported, listOutputDevices, refreshCueGraph, setCueDevice, setCueOutputPair as applyCueOutputPair } from '../utils/cueAudio';
+import { isCueSupported, listOutputDevices, refreshCueGraph, setCueDevice, setCueGain, setCueOutputPair as applyCueOutputPair } from '../utils/cueAudio';
 import { setMediaOutputDevice } from '../utils/mediaOutput';
-import { filterLorasForModel } from '../utils/loraMatch';
 import {
     usePerformanceSession,
     listPresetNames,
@@ -139,12 +139,8 @@ function PerformancePanelInner({
     availableModels = [],
     baseModels = [],
     availableLoras = [],
-    selectedLora = '',
-    loraMultiplier = 1.0,
     onSelectModel,
     onRefreshModels,
-    onSelectLora,
-    onLoraMultiplierChange,
     steps = 50,
     onStepsChange,
     randomSeed = true,
@@ -184,6 +180,10 @@ function PerformancePanelInner({
     const meterRafRef = useRef(null);
     const [engineReady, setEngineReady] = useState(false);
     const [masterDb, setMasterDb] = useState(session.masterDb ?? MASTER_DB_DEFAULT);
+    // Cue (headphone preview) level, the small knob under the master meters.
+    const [cueDb, setCueDb] = useState(session.cueDb ?? 0);
+    // LoRA stack for every channel's generations, same as the Generation page's.
+    const [loraStack, setLoraStack] = useState(session.loraStack ?? []);
     const [bpm, setBpm] = useState(session.bpm ?? BPM_DEFAULT);
     const [bpmInput, setBpmInput] = useState(String(session.bpm ?? BPM_DEFAULT));
     const bpmInputFocusedRef = useRef(false);
@@ -401,6 +401,11 @@ function PerformancePanelInner({
     useEffect(() => { updateGlobal('bpm', bpm); }, [bpm, updateGlobal]);
     useEffect(() => { updateGlobal('launchQuantum', launchQuantum); }, [launchQuantum, updateGlobal]);
     useEffect(() => { updateGlobal('masterDb', masterDb); }, [masterDb, updateGlobal]);
+    useEffect(() => { updateGlobal('loraStack', loraStack); }, [loraStack, updateGlobal]);
+    useEffect(() => {
+        updateGlobal('cueDb', cueDb);
+        setCueGain(dbToGain(cueDb));
+    }, [cueDb, updateGlobal]);
     useEffect(() => { updateGlobal('promptKey', promptKey); }, [promptKey, updateGlobal]);
     useEffect(() => { updateGlobal('promptInjectBpm', promptInjectBpm); }, [promptInjectBpm, updateGlobal]);
     useEffect(() => {
@@ -557,9 +562,12 @@ function PerformancePanelInner({
         if (!selectedModel) return 'Choose a model';
         const base = baseModels.find((m) => m.name === selectedModel);
         const modelName = base ? (base.displayName || base.name) : selectedModel;
-        const lora = selectedLora
-            ? (availableLoras.find((l) => l.path === selectedLora || (l.all_checkpoints || []).includes(selectedLora))?.name || 'LoRA')
-            : 'No LoRA';
+        const activeLoras = loraStack.filter((l) => l.path && !l.bypassed);
+        const lora = activeLoras.length > 1
+            ? `${activeLoras.length} LoRAs`
+            : activeLoras.length === 1
+                ? (availableLoras.find((l) => l.path === activeLoras[0].path || (l.all_checkpoints || []).includes(activeLoras[0].path))?.name || 'LoRA')
+                : 'No LoRA';
         return `${modelName} · ${lora} · ${isDistilledSA3 ? 8 : steps} steps`;
     })();
 
@@ -1046,6 +1054,9 @@ function PerformancePanelInner({
             // than the same audio repeated.
             const seed = (baseSeed + i * 0x9e3779b1) >>> 0;
             const isSA3Base = baseModels.some(m => m.name === selectedModel);
+            const stackForModel = loraStack.filter((slot) => slot.path && availableLoras.some((l) =>
+                (l.path === slot.path || (l.all_checkpoints || []).includes(slot.path))
+                && isLoraCompatible(l.base_model, selectedModel)));
             const isDistilled = isSA3Base && !selectedModel.endsWith('-base');
             const requestData = {
                 prompt: finalPrompt,
@@ -1063,8 +1074,12 @@ function PerformancePanelInner({
                 // both already work that way. This used to skip distilled
                 // models, silently ignoring the LoRA the picker said was
                 // active.
-                ...(selectedLora && isSA3Base
-                    ? { loras: [{ path: selectedLora, strength: loraMultiplier }] }
+                // Bypassed slots stay in the stack (load order kept) at strength 0,
+                // as on the Generation page.
+                // Slots whose LoRA doesn't fit the current model (the model was
+                // switched after picking) are left out.
+                ...(isSA3Base && stackForModel.length
+                    ? { loras: stackForModel.map((l) => ({ path: l.path, strength: l.bypassed ? 0 : l.strength })) }
                     : {}),
                 ...(alignBars && alignBpm ? { align_bars: alignBars, align_bpm: alignBpm } : {}),
                 // Phase 7: seamless looping. Bars-mode + channel-looping
@@ -1170,7 +1185,7 @@ function PerformancePanelInner({
             // Clear the active LoRA if it points anywhere inside the deleted dir.
             const deleted = availableLoras.find(l => l.name === loraName);
             const paths = deleted ? (deleted.all_checkpoints || [deleted.path]) : [];
-            if (paths.includes(selectedLora)) onSelectLora?.('');
+            setLoraStack((prev) => prev.filter((l) => !paths.includes(l.path)));
             onRefreshModels?.();
         } catch (err) {
             setError(`Failed to delete LoRA "${loraName}": ${extractError(err, 'Delete failed')}`);
@@ -1475,7 +1490,8 @@ function PerformancePanelInner({
                         )}
                     </Box>
                     {presetNames.length > 0 && (
-                        <Box sx={{ pb: 0.75, px: 0.75 }}>
+                        // Its own scroll, so Save stays in reach with many presets.
+                        <Box sx={{ pb: 0.75, px: 0.75, maxHeight: 260, overflowY: 'auto' }}>
                             {presetNames.map((name) => (
                                 <MenuItem
                                     key={name}
@@ -1785,143 +1801,13 @@ function PerformancePanelInner({
                         </Select>
                     </FormControl>
                     </Box>
-                    <Box>
-                        <Box component="div" sx={{ ...perfTokens.caps, color: 'text.secondary', mb: 0.75 }}>LoRA</Box>
-                    {/* Combined LoRA + checkpoint picker — every option is a
-                        specific (LoRA, checkpoint) pair. Multi-checkpoint LoRAs
-                        show a ListSubheader with the LoRA name + delete, then one
-                        MenuItem per checkpoint indented below. Single-checkpoint
-                        LoRAs collapse to one MenuItem with the LoRA name and
-                        inline delete. Saves the separate Ckpt dropdown's slot. */}
-                    {(() => {
-                        const isBaseModel = baseModels.some(m => m.name === selectedModel);
-                        const compatibleLoras = isBaseModel
-                            ? filterLorasForModel(availableLoras, selectedModel)
-                            : [];
-                        const findLoraForPath = (path) => compatibleLoras.find(
-                            l => l.path === path || (l.all_checkpoints || []).includes(path)
-                        );
-                        const parseCheckpointLabel = (filepath) => {
-                            const name = (filepath || '').split('/').pop() || filepath || '';
-                            const m = name.match(/epoch=(\d+)-step=(\d+)/);
-                            if (m) return `Ep ${m[1]} · ${m[2]}`;
-                            return name.replace(/\.ckpt$/i, '');
-                        };
-                        const loraDisabled = compatibleLoras.length === 0;
-
-                        const deleteBtn = (loraName, size = 'md') => (
-                            <Tooltip title={TIPS.perf.deleteLora}>
-                                <IconButton
-                                    size="small"
-                                    onMouseDown={(e) => { e.stopPropagation(); e.preventDefault(); }}
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        e.preventDefault();
-                                        handleDeleteLora(loraName);
-                                    }}
-                                    sx={styles.compactIconBtn(size, 'danger')}
-                                >
-                                    <DeleteIcon size={perfTokens.icon[size === 'sm' ? 'sm' : 'md']} />
-                                </IconButton>
-                            </Tooltip>
-                        );
-
-                        return (
-                            <FormControl size="small" disabled={loraDisabled} sx={{ ...styles.pillControl, width: '100%' }}>
-                                <Select
-                                    value={selectedLora || ''}
-                                    onChange={(e) => onSelectLora?.(String(e.target.value))}
-                                    displayEmpty
-                                    renderValue={(value) => {
-                                        if (!value) return <em style={{ opacity: 0.6 }}>No LoRA</em>;
-                                        const lora = findLoraForPath(value);
-                                        if (!lora) return value;
-                                        const ckpts = lora.all_checkpoints || [lora.path];
-                                        return ckpts.length === 1
-                                            ? lora.name
-                                            : `${lora.name} · ${parseCheckpointLabel(value)}`;
-                                    }}
-                                    MenuProps={{ PaperProps: { sx: { maxHeight: 360 } } }}
-                                >
-                                    <MenuItem value="">
-                                        <em>No LoRA</em>
-                                    </MenuItem>
-                                    {compatibleLoras.flatMap((lora) => {
-                                        const ckpts = lora.all_checkpoints || [lora.path];
-                                        if (ckpts.length <= 1) {
-                                            // Single-checkpoint LoRA collapses to one row
-                                            // with the LoRA name and inline delete.
-                                            return [
-                                                <MenuItem
-                                                    key={`${lora.name}::${ckpts[0]}`}
-                                                    value={ckpts[0]}
-                                                    sx={{
-                                                        display: 'flex',
-                                                        justifyContent: 'space-between',
-                                                        gap: 1,
-                                                        pr: 0.5,
-                                                        fontSize: perfTokens.fontSize.sm,
-                                                    }}
-                                                >
-                                                    <Box component="span" sx={{
-                                                        flex: 1,
-                                                        overflow: 'hidden',
-                                                        textOverflow: 'ellipsis',
-                                                        whiteSpace: 'nowrap',
-                                                    }}>
-                                                        {lora.name}
-                                                    </Box>
-                                                    {deleteBtn(lora.name)}
-                                                </MenuItem>,
-                                            ];
-                                        }
-                                        // Multi-checkpoint LoRA — subheader with name +
-                                        // delete, then one MenuItem per checkpoint.
-                                        return [
-                                            <ListSubheader
-                                                key={`${lora.name}::header`}
-                                                disableSticky
-                                                sx={{
-                                                    display: 'flex',
-                                                    alignItems: 'center',
-                                                    justifyContent: 'space-between',
-                                                    gap: 1,
-                                                    pr: 0.5,
-                                                    lineHeight: 1.6,
-                                                    fontSize: perfTokens.fontSize.xs,
-                                                    color: 'text.secondary',
-                                                    textTransform: 'uppercase',
-                                                    letterSpacing: perfTokens.letterSpacing.wide,
-                                                    bgcolor: 'background.paper',
-                                                }}
-                                            >
-                                                <Box component="span" sx={{
-                                                    flex: 1,
-                                                    overflow: 'hidden',
-                                                    textOverflow: 'ellipsis',
-                                                    whiteSpace: 'nowrap',
-                                                }}>
-                                                    {lora.name}
-                                                </Box>
-                                                {deleteBtn(lora.name, 'sm')}
-                                            </ListSubheader>,
-                                            ...ckpts.map((ckpt, i) => (
-                                                <MenuItem
-                                                    key={`${lora.name}::${ckpt}`}
-                                                    value={ckpt}
-                                                    sx={{ fontSize: perfTokens.fontSize.sm, pl: 3 }}
-                                                >
-                                                    {parseCheckpointLabel(ckpt)}
-                                                    {i === ckpts.length - 1 ? ' (latest)' : ''}
-                                                </MenuItem>
-                                            )),
-                                        ];
-                                    })}
-                                </Select>
-                            </FormControl>
-                        );
-                    })()}
-                    </Box>
+                    <LoraStack
+                        selectedModel={selectedModel}
+                        value={loraStack}
+                        onChange={setLoraStack}
+                        loras={availableLoras}
+                        onDeleteLora={handleDeleteLora}
+                    />
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
                         <Box component="span" sx={{ ...perfTokens.caps, color: 'text.secondary', width: 56 }}>
                             Steps
@@ -2137,6 +2023,39 @@ function PerformancePanelInner({
                         ))}
                     </Box>
                     <Typography sx={styles.masterPeakValue}>Peak {formatDb(peakLabelDb)} dB</Typography>
+
+                    {/* Cue output level, same taper as the master. Double-click: 0 dB. */}
+                    <Box sx={styles.cueLevelRow}>
+                        <MidiMappable
+                            id="master.cue"
+                            label="Cue Level"
+                            kind="continuous"
+                            curve="fader"
+                            min={MASTER_DB_MIN}
+                            max={MASTER_DB_MAX}
+                            value={cueDb}
+                            onChange={(v) => setCueDb(v)}
+                        >
+                            <RotaryKnob
+                                value={faderDbToPos(cueDb)}
+                                min={0}
+                                max={1}
+                                step={0.005}
+                                detent={0}
+                                center={FADER_UNITY_POS}
+                                origin={0}
+                                size={40}
+                                valueInside={false}
+                                ariaLabel="Cue output level"
+                                format={(pos) => `${formatDb(faderPosToDb(pos))} dB`}
+                                onChange={(pos) => setCueDb(faderPosToDb(pos))}
+                            />
+                        </MidiMappable>
+                        <Box sx={styles.cueLevelReadouts}>
+                            <Typography sx={styles.cueLevelValue}>{formatDb(cueDb)} dB</Typography>
+                            <Typography sx={styles.masterCaption}>Cue</Typography>
+                        </Box>
+                    </Box>
 
                     {/* Master FX pickers — Reverb IR and Delay division.
                         No wet sliders: the shared FX run always-on, and the

@@ -139,9 +139,17 @@ export function LicenseViewer({ open, onClose, licenses, fade }) {
                 <IconButton size="small" onClick={onClose} aria-label="Close licenses"><CloseIcon size={18} /></IconButton>
             </DialogTitle>
             <DialogContent>
-                <Tabs value={current} onChange={(_e, v) => setCurrent(v)} variant="fullWidth" sx={{ mb: 1.5 }}>
+                {/* The selected tab draws its own underline: MUI's sliding one is
+                    placed from measurements the page zoom on smaller windows throws
+                    off, so it sat beside the tab. */}
+                <Tabs value={current} onChange={(_e, v) => setCurrent(v)} variant="fullWidth" sx={{ mb: 1.5 }}
+                    TabIndicatorProps={{ sx: { display: 'none' } }}>
                     {licenses.map((l) => (
-                        <Tab key={l.id} label={l.tab} sx={{ textTransform: 'none', minWidth: 0, px: 1, fontSize: '0.85rem' }} />
+                        <Tab key={l.id} label={l.tab} sx={(t) => ({
+                            textTransform: 'none', minWidth: 0, px: 1, fontSize: '0.85rem',
+                            borderBottom: '2px solid transparent',
+                            '&.Mui-selected': { borderBottomColor: t.palette.primary.main },
+                        })} />
                     ))}
                 </Tabs>
                 {license && (

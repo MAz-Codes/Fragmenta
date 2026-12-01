@@ -77,9 +77,12 @@ Type: filesandordirs; Name: "{app}\payload"
 Type: filesandordirs; Name: "{app}\runtime"
 
 [Icons]
-Name: "{group}\Fragmenta"; Filename: "{app}\fragmenta.exe"
+; AppUserModelID matches WINDOWS_APP_ID in start.py and the launcher: the
+; window belongs to python.exe, and without a shortcut carrying the same ID the
+; taskbar showed Python's name and icon.
+Name: "{group}\Fragmenta"; Filename: "{app}\fragmenta.exe"; AppUserModelID: "Fragmenta.Desktop.1"
 Name: "{group}\Uninstall Fragmenta"; Filename: "{uninstallexe}"
-Name: "{userdesktop}\Fragmenta"; Filename: "{app}\fragmenta.exe"; Tasks: desktopicon
+Name: "{userdesktop}\Fragmenta"; Filename: "{app}\fragmenta.exe"; Tasks: desktopicon; AppUserModelID: "Fragmenta.Desktop.1"
 
 [Run]
 Filename: "{app}\fragmenta.exe"; Description: "Launch Fragmenta"; Flags: nowait postinstall skipifsilent

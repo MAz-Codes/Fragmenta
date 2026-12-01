@@ -8,6 +8,7 @@ whether a download was under way when the app quit.
 """
 import json
 import os
+import re
 import shutil
 from datetime import datetime
 from pathlib import Path
@@ -249,12 +250,31 @@ def cancel(manager: Any) -> Dict[str, Any]:
     return {"cancelled": cancelled}
 
 
+def _plain(markdown: str) -> str:
+    """Markdown as the reader shows it. The reader prints text as it is, so link
+    code, heading marks and bold marks would show as stray symbols: a web link
+    keeps its address in brackets, a link to a file in the repo keeps its words."""
+    def link(match: "re.Match") -> str:
+        words, target = match.group(1), match.group(2)
+        if not target.startswith("http"):
+            return words
+        if words.rstrip("/") in (target.rstrip("/"), target.split("://", 1)[-1].rstrip("/")):
+            return target  # the words are the address already
+        return f"{words} ({target})"
+
+    text = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", link, markdown)
+    text = re.sub(r"^(#+|>)\s*", "", text, flags=re.MULTILINE)
+    text = re.sub(r"^(\s*)\*\s+", r"\1- ", text, flags=re.MULTILINE)   # "* item" lists, before bold goes
+    return text.replace("**", "")
+
+
 def license_text(license_id: str) -> Optional[Dict[str, str]]:
     info = LICENSE_TEXTS.get(license_id)
     if not info:
         return None
     path = Path(get_config().project_root) / info.get("dir", "licenses") / info["file"]
     try:
-        return {"title": info["title"], "url": info["url"], "text": path.read_text(encoding="utf-8")}
+        text = path.read_text(encoding="utf-8")
+        return {"title": info["title"], "url": info["url"], "text": _plain(text)}
     except OSError:
         return None

@@ -355,6 +355,22 @@ def _hold_windows_mutex() -> object:
         return None
 
 
+# Same ID as start.py's WINDOWS_APP_ID and the installer's shortcuts, so the
+# first-install window and the app window share one taskbar button with
+# Fragmenta's name and icon.
+_WINDOWS_APP_ID = "Fragmenta.Desktop.1"
+
+
+def _set_windows_app_id() -> None:
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(_WINDOWS_APP_ID)
+    except Exception as exc:
+        _dbg(f"could not set the AppUserModelID: {exc}")
+
+
 _DOWNLOAD_STATUS = "Downloading components..."
 # Which of the four first-install steps each status belongs to.
 _STEPS = {
@@ -1157,6 +1173,7 @@ def main() -> int:
         return _self_test(_bundle_root())
 
     mutex = _hold_windows_mutex()  # noqa: F841  (released when the process exits)
+    _set_windows_app_id()
     run = _Run(_bundle_root())
 
     # Phase 1: warm launches reach readiness fast — don't flash a splash.

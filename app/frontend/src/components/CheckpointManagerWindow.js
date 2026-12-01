@@ -37,8 +37,8 @@ const purposeRows = (mac, signedIn) => [
         about: mac
             ? 'The PyTorch versions you already have.'
             : signedIn
-                ? 'Quick results. Click a name to accept its terms on Hugging Face.'
-                : 'Quick results. Free Hugging Face account needed.',
+                ? "Quick results. Accept Stability AI's terms for each model on Hugging Face first: click its name."
+                : "Quick results. Needs a free Hugging Face account and Stability AI's terms accepted for each model on Hugging Face.",
     },
     {
         key: 'base',
@@ -129,6 +129,8 @@ export default function CheckpointManagerWindow({ open, onClose, fade }) {
     // model and the sign-in stays in the title bar.
     const bendTwin = appleSilicon ? shown.find(bendOnlyOnMac) : null;
     const rowOf = (c) => (c === bendTwin ? 'bend' : c.kind);
+    // One download at a time: while one runs, the other rows' Get waits.
+    const downloading = catalog.find(c => c.active_job);
     const hasGatedRow = shown.some(c => c.kind === 'post-trained' && !c.downloaded);
     // Public HF Spaces demo: checkpoints are pre-provisioned and visitors
     // must not hand a personal HF token to a shared Space, so sign-in is
@@ -260,6 +262,7 @@ export default function CheckpointManagerWindow({ open, onClose, fade }) {
                                                 terms={terms}
                                                 onAuthRequired={() => setShowTokenInput(true)}
                                                 onChanged={refresh}
+                                                otherDownload={downloading && downloading.id !== c.id ? downloading.name : null}
                                             />
                                         ))}
                                         {row.key === 'bend' && (

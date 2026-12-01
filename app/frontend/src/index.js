@@ -4,6 +4,9 @@ import App from './App';
 import ErrorBoundary from './components/ErrorBoundary';
 import { loadPerformanceState } from './utils/performanceStore';
 import { moveFragmentsOver } from './utils/fragmentStorage';
+import { installZoomedPopoverFix } from './utils/zoomedPopovers';
+
+installZoomedPopoverFix();
 
 document.body.style.margin = '0';
 document.body.style.padding = '0';
