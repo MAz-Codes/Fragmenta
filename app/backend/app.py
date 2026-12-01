@@ -4019,6 +4019,8 @@ if __name__ == '__main__':
     flask_debug = os.environ.get('FRAGMENTA_DEBUG', 'false').lower() == 'true'
     # Only the real server checks for updates (not imports or test clients).
     update_check.start_background_checker()
+    from app.core import parent_watch
+    parent_watch.start()
     from app.core.audio import macos_output
     macos_output.start()
     app.run(debug=flask_debug, host=host, port=port, threaded=True, use_reloader=False)

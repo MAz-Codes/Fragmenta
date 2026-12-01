@@ -227,6 +227,9 @@ def start_backend_subprocess() -> subprocess.Popen:
     env.setdefault("FRAGMENTA_LOG_LEVEL", "INFO")
     env["FLASK_HOST"] = BACKEND_HOST
     env["FLASK_PORT"] = str(BACKEND_PORT)
+    # The backend ends itself when this process is gone, even if our cleanup
+    # below never runs (Cmd+Q on a Mac): app/core/parent_watch.py.
+    env["FRAGMENTA_PARENT_PID"] = str(os.getpid())
     return subprocess.Popen(
         [sys.executable, "-m", "app.backend.app"],
         cwd=str(PROJECT_ROOT),
