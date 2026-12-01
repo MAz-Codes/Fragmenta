@@ -343,3 +343,14 @@ def unsubscribe(q: "queue.Queue") -> None:
     with _lock:
         if q in _subscribers:
             _subscribers.remove(q)
+
+
+# Windows: the native code above runs in a helper process instead (see
+# midi_helper.py: a WinMM hang or crash on a replug took the backend down).
+# Mac and Linux keep using it here, unchanged. FRAGMENTA_MIDI_HELPER=1 forces
+# the helper elsewhere (tests); the helper itself sets FRAGMENTA_MIDI_INPROCESS.
+if os.environ.get("FRAGMENTA_MIDI_INPROCESS") != "1" and (
+        sys.platform == "win32" or os.environ.get("FRAGMENTA_MIDI_HELPER") == "1"):
+    from app.core.audio.midi_helper import (  # noqa: E402,F401
+        is_available, list_inputs, current_ports, open_inputs, close_input, subscribe, unsubscribe,
+    )
