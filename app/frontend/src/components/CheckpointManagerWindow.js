@@ -37,8 +37,8 @@ const purposeRows = (mac, signedIn) => [
         about: mac
             ? 'The PyTorch versions you already have.'
             : signedIn
-                ? 'Quick results. Click a name to accept its terms on Hugging Face.'
-                : 'Quick results. Free Hugging Face account needed.',
+                ? "Quick results. Accept Stability AI's terms for each model on Hugging Face first: click its name."
+                : "Quick results. Needs a free Hugging Face account and Stability AI's terms accepted for each model on Hugging Face.",
     },
     {
         key: 'base',
