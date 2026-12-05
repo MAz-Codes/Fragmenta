@@ -92,8 +92,8 @@ Run the installer for your platform:
 | Platform | Command |
 |---|---|
 | **Linux** | `./fragmenta.sh` |
-| **macOS** | `fragmenta.command` |
-| **Windows** | `./fragmenta.bat` |
+| **macOS** | `./fragmenta.command` |
+| **Windows** | `.\fragmenta.bat` |
 
 The installer verifies Python 3.14 is available, sets up a virtual environment, installs all dependencies, and launches Fragmenta. The first run takes a while; subsequent launches are faster. Re-run the same script to start the app. The install is fully isolated: deleting the folder removes everything except Python itself.
 
