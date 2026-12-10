@@ -285,7 +285,7 @@ fragmenta/
 
 ## Author
 
-Fragmenta is designed, written and maintained by **Misagh Azimi** ([misaghazimi.com](https://misaghazimi.com), [ORCID](https://orcid.org/0009-0006-4330-0742)), an artist and AI music researcher, as part of my PhD research on artist-first AI music tools. I am its sole developer and copyright holder, and it is an independent project. The [Metacreation Lab for Creative AI](https://www.metacreation.net/projects/fragmenta), where I am a visiting researcher, features Fragmenta in a project profile.
+Fragmenta is designed, written and maintained by **Misagh Azimi** ([misaghazimi.com](https://misaghazimi.com), [ORCID](https://orcid.org/0009-0006-4330-0742)), an artist and AI music researcher, as part of my PhD research on artist-first AI music tools. I am its sole developer and copyright holder. Thanks to the [Metacreation Lab for Creative AI](https://www.metacreation.net/projects/fragmenta), where I am a visiting researcher, for featuring it.
 
 When writing about Fragmenta, please credit it as **Fragmenta by Misagh Azimi**.
 
