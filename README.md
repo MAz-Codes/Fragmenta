@@ -7,7 +7,7 @@
 [![License](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
 [![Version](https://img.shields.io/badge/version-1.3.0-green.svg)](https://github.com/MAz-Codes/fragmenta/releases)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.20692998.svg)](https://doi.org/10.5281/zenodo.20692998)
-[![Website](https://img.shields.io/badge/website-Fragmenta-purple.svg)](https://www.misaghazimi.com/fragmenta)
+[![Website](https://img.shields.io/badge/website-Fragmenta-purple.svg)](https://misaghazimi.com/fragmenta)
 [![Python](https://img.shields.io/badge/python-3.14-blue.svg)](https://www.python.org/)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.11-red.svg)](https://pytorch.org/)
 [![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-pink)](https://github.com/sponsors/MAz-Codes)
@@ -30,7 +30,7 @@
 
 </div>
 
-Fragmenta is an open-source app that brings the complete generative AI text-to-audio pipeline to musicians: intuitive dataset creation, LoRA training, generation, audio editing, and live performance. After the initial setup it runs offline, and your data stays on your computer.
+Fragmenta is an open-source app by [Misagh Azimi](https://misaghazimi.com) that brings the complete generative AI text-to-audio pipeline to musicians: intuitive dataset creation, LoRA training, generation, audio editing, and live performance. After the initial setup it runs offline, and your data stays on your computer.
 
 Built on [Stable Audio 3](https://github.com/Stability-AI/stable-audio-3), Fragmenta is designed for all musicians, and especially for experimental music and sonic arts practitioners, giving them the ability to shape the latent space with their own audio and musical data, no coding required. It reflects the small-data, model-bending, and artist-first approaches to AI that are central to my [PhD research](https://www.misaghazimi.com/fragmenta). 
 > **Compatibility:** The beta version's engine has been removed; if you need it, use the [`v0.1.x-legacy`](https://github.com/MAz-Codes/fragmenta/releases) tag. 
@@ -278,6 +278,14 @@ fragmenta/
 | Performance panel feels stuck or its state is wrong | Open the preset menu and click **Restore defaults** |
 | Multi-channel audio in Performance mode (macOS) | The native macOS window can't route audio to separate output devices. Open Fragmenta in your browser instead: [http://localhost:5001](http://localhost:5001) |
 | Import errors | Verify Python 3.14 is installed. Other versions are not supported. [Download Python 3.14](https://www.python.org/downloads/). The installer rebuilds a `venv/` made with another Python by itself; if errors persist, delete `venv/` and rerun. |
+
+---
+
+## Author
+
+Fragmenta is designed, written and maintained by **Misagh Azimi** ([misaghazimi.com](https://misaghazimi.com), [ORCID](https://orcid.org/0009-0006-4330-0742)), an artist and AI music researcher, as part of my PhD research on artist-first AI music tools. I am its sole developer and copyright holder. Thanks to the [Metacreation Lab for Creative AI](https://www.metacreation.net/projects/fragmenta), where I am a visiting researcher, for featuring it.
+
+When writing about Fragmenta, please credit it as **Fragmenta by Misagh Azimi**.
 
 ---
 
