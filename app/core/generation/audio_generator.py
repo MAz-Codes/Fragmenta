@@ -123,6 +123,24 @@ FADE_BELOW_MEDIAN = 0.25       # power, so 6 dB under the clip's typical level
 FADE_MAX_SEC = 3.0             # never regenerate more of the source than this
 
 
+# Small winds down before the length it's given, and loses the tempo when that length
+# is short or isn't a round number of bars (measured, Small and Small Base). Medium
+# keeps the tempo at short lengths and ends at full level.
+LOOP_MODELS = ("sa3-small-music", "sa3-small-music-base", "sa3-mlx-small-music")
+LOOP_MIN_RENDER_SEC = 5.5
+
+
+def _loop_render_duration(duration: float, max_duration: float) -> float:
+    """How much to render for a Bars loop: doubled until it's long enough.
+
+    Always a doubling, never a few spare bars: those change the tempo.
+    """
+    render = duration * 2
+    while render < LOOP_MIN_RENDER_SEC:
+        render *= 2
+    return render if render <= max_duration else duration
+
+
 def _is_extension(inpaint_audio, inpaint_ends, duration: float) -> bool:
     """A region running to the end of a clip that's longer than its source."""
     if inpaint_audio is None or not inpaint_ends:
@@ -284,7 +302,7 @@ class AudioGenerator:
         device: Optional[str] = None,
         half: bool = True,
         chunked_decode: Optional[bool] = None,
-        loop_mode: bool = False,                 # bars-mode passthrough
+        loop_mode: bool = False,                 # the length is a number of bars
         loras: Optional[list] = None,            # [{path, strength}, ...]
         # Phase 7: audio-to-audio + inpainting -----------------------------
         init_audio_path: Optional[str] = None,
@@ -338,6 +356,8 @@ class AudioGenerator:
             source_end = inpaint_audio[1].shape[-1] / inpaint_audio[0]
             inpaint_starts = [min(start, _fade_start(inpaint_audio)) if start >= source_end - 0.01 else start
                               for start in inpaint_starts]
+        elif loop_mode and model_id in LOOP_MODELS and init_audio is None and inpaint_audio is None:
+            duration = _loop_render_duration(duration, float(max_dur))
 
         total_steps_logical = effective_steps
 

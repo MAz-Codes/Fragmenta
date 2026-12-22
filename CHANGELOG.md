@@ -36,6 +36,9 @@ All notable changes to Fragmenta are listed here. The format follows
   both from one knob maps the way you moved it.
 
 ### Fixed
+- Performance: 1- and 2-bar loops from the Small music models play at your tempo.
+  They often came out near 80 or 160 BPM. Loops of every length fade out at the end
+  less often. A seed gives a different clip than before in Bars mode on these models.
 - Mac with an M5 chip on macOS 26.0 or 26.1: generating with an MLX model no
   longer fails with "Unable to load kernel" (#24).
 - Windows: Settings → Audio lists every output device, not only the system one.

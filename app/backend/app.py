@@ -779,13 +779,8 @@ def generate_audio():
         f"prompt='{prompt[:50]}{'…' if len(prompt) > 50 else ''}'"
     )
 
-    # Variable-length lets us ask SA3 for exactly the bars-mode target duration
-    # up front — no time-stretch needed in the common path. Headroom gives the
-    # post-processor room for head-trim + drift correction without running short.
-    # Proportional (8% of target, clamped to [0.5s, 2.0s]) so fast tempos don't
-    # Bars-mode alignment was removed; deliver raw model output at the
-    # requested duration. No headroom is needed because we no longer
-    # head-trim or stretch the result.
+    # Bars-mode alignment was removed: no stretching or head-trimming. The
+    # generator renders longer for some Bars loops and trims to this length.
     effective_duration = duration
 
     try:

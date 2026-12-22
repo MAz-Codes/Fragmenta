@@ -194,6 +194,34 @@ def test_extending_stops_at_the_models_limit():
         assert (r.duration, r.inpaint_ends) == (120.0, [120.0])
 
 
+def test_bars_loops_on_small_render_longer_and_trim_back():
+    bar = 240 / 122
+    long_output = np.zeros((2, int(44100 * bar * 16) + 9), dtype=np.float32)
+    with Env(output=long_output) as e:
+        for model in ("sa3-small-music", "sa3-small-music-base", "sa3-mlx-small-music"):
+            for bars, rendered in ((1, 4), (2, 4), (4, 8), (8, 16)):
+                path = e.run(model_id=model, duration=bars * bar, loop_mode=True)
+                assert abs(e.engine.requests[-1].duration - rendered * bar) < 1e-6
+                assert sf.info(path).frames == round(44100 * bars * bar)
+    with Env() as e:
+        fast, slow = 240 / 200, 240 / 60
+        assert abs(e.request(duration=fast, loop_mode=True).duration - 8 * fast) < 1e-6
+        # Twice this is past the model's limit, so it stays as it was.
+        assert e.request(duration=16 * slow, loop_mode=True).duration == 16 * slow
+
+
+def test_only_new_bars_loops_on_small_music_render_longer():
+    with Env() as e:
+        source = e.out / "source.wav"
+        sf.write(source, np.zeros((44100 * 8, 2), dtype="float32"), 44100)
+        for kw in (dict(), dict(loop_mode=True, model_id="sa3-medium"),
+                   dict(loop_mode=True, model_id="sa3-small-sfx"),
+                   dict(loop_mode=True, init_audio_path=str(source)),
+                   dict(loop_mode=True, inpaint_audio_path=str(source),
+                        inpaint_starts=[2.0], inpaint_ends=[4.0])):
+            assert e.request(duration=8.0, **kw).duration == 8.0
+
+
 def test_inpainting_is_not_extending():
     with Env() as e:
         # A region inside the clip, and one running to the end of a clip no longer
