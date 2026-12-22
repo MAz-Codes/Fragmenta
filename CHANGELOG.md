@@ -28,6 +28,10 @@ All notable changes to Fragmenta are listed here. The format follows
   folder. Settings → Import brings them over from another Fragmenta folder.
 
 ### Changed
+- Performance: each channel has an instrument picker that asks the model for that
+  part alone, at the master tempo and, except for drums, in the key set in the top
+  bar. It replaces "Add to prompt". Channels start on Free, which sends your text
+  as it is, so older sessions and presets no longer add a key or BPM by themselves.
 - MIDI Learn tells a knob turn from a button press, so a controller that sends
   both from one knob maps the way you moved it.
 

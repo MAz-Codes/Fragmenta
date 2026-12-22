@@ -52,6 +52,8 @@ const CHANNEL_DEFAULT = {
     muted: false,
     soloed: false,
     batchSize: 1,
+    // What the prompt is wrapped as (utils/instrumentPrompt.js).
+    instrument: 'free',
     knobs: { gain: -6, pan: 0, filter: 0, delay: 0, reverb: 0 },
     // Fragment history metadata (id, prompt, duration, createdAt, starred,
     // number). The Blob audio bodies live in IndexedDB under the
@@ -90,12 +92,8 @@ function defaultSession(channelCount) {
         // levels. We only persist the IR choice and the delay division.
         masterReverbIR: 'hall',
         masterDelayDivision: '1/4',
-        // Prompt auto-inject fields. Each is appended (comma-separated) to
-        // every generated prompt when set. Key and Time accept any text;
-        // empty = no injection. BPM is a toggle that, when on, grabs the
-        // live master BPM (top-bar value) at generation time.
+        // Key added to the prompts of pitched instruments; empty = none.
         promptKey: '',
-        promptInjectBpm: false,
         promptTimeSig: '',
         channels: Array.from({ length: channelCount }, () => ({
             ...CHANNEL_DEFAULT,

@@ -25,6 +25,7 @@ import { performanceChannelStyles as styles, performancePanelStyles as panelStyl
 import { MidiMappable } from './MidiContext';
 import { playBlob as playCueBlob, stopCue, isCueSupported } from '../utils/cueAudio';
 import { extractError } from '../utils/errors';
+import { FREE, INSTRUMENTS, buildPrompt } from '../utils/instrumentPrompt';
 import { faderPosToDb, faderDbToPos, FADER_MAX_DB } from '../utils/faderLaw';
 import {
     channelScope,
@@ -113,6 +114,7 @@ export default function PerformanceChannel({
     engine,
     playing = false,
     onGenerate,
+    promptKey,
     canGenerate,
     onMuteSoloChange,
     // Index of the channel that owns sidechain ducking, or null. Exclusive:
@@ -171,6 +173,8 @@ export default function PerformanceChannel({
     const [muted, setMuted] = useState(init.muted ?? false);
     const [soloed, setSoloed] = useState(init.soloed ?? false);
     const [batchSize, setBatchSize] = useState(init.batchSize ?? 1);
+    const [instrument, setInstrument] = useState(
+        INSTRUMENTS.some((i) => i.id === init.instrument) ? init.instrument : FREE);
     // Live progress for the Generate pill while a generation is in flight.
     // 0–100; polled from /api/generation-progress. Resets on each new run.
     const [progress, setProgress] = useState(0);
@@ -335,14 +339,14 @@ export default function PerformanceChannel({
         }
         const fragmentsMeta = fragments.map(({ blob, audioUrl, ...rest }) => rest);
         onFormStateChange?.(index, {
-            prompt, duration, durationMode, bars, looping, muted, soloed, batchSize, knobs,
+            prompt, duration, durationMode, bars, looping, muted, soloed, batchSize, instrument, knobs,
             fragments: fragmentsMeta,
             committedFragmentId,
             trimStart: trim.start,
             trimEnd: trim.end,
             launchStart,
         });
-    }, [prompt, duration, durationMode, bars, looping, muted, soloed, batchSize, knobs,
+    }, [prompt, duration, durationMode, bars, looping, muted, soloed, batchSize, instrument, knobs,
         fragments, committedFragmentId, trim, launchStart, index, onFormStateChange]);
 
     // Hydrate fragments on mount from the session metadata + IDB blobs. Runs
@@ -622,6 +626,7 @@ export default function PerformanceChannel({
         try {
             await onGenerate({
                 prompt,
+                instrument,
                 duration: effectiveDuration,
                 batchSize,
                 // Only forward alignment params in bars mode — seconds mode
@@ -662,6 +667,7 @@ export default function PerformanceChannel({
             const up = await api.post('/api/audio/upload', form);
             await onGenerate({
                 prompt: promptSnap,
+                instrument,
                 duration: effectiveDuration,
                 batchSize: 1,
                 initAudioPath: up.data.path,
@@ -1116,6 +1122,30 @@ export default function PerformanceChannel({
                                     sx={{ fontSize: perfTokens.fontSize.sm, fontVariantNumeric: 'tabular-nums' }}
                                 >
                                     ×{n}
+                                </MenuItem>
+                            ))}
+                        </Select>
+                    </Tooltip>
+
+                    {/* Instrument: wraps the prompt in the model's own tags for
+                        one isolated part. The tooltip shows what is sent. */}
+                    <Tooltip
+                        title={TIPS.channel.instrument(instrument === FREE,
+                            buildPrompt({ text: prompt, instrument, bpm, key: promptKey }))}
+                        placement="top"
+                        enterDelay={500}
+                    >
+                        <Select
+                            value={instrument}
+                            onChange={(e) => setInstrument(e.target.value)}
+                            disabled={generating}
+                            size="small"
+                            inputProps={{ 'aria-label': ctrlLabel('Instrument') }}
+                            sx={[styles.channelPillControl, styles.onTintField, { width: 84, flexShrink: 0, ml: 'auto' }]}
+                        >
+                            {INSTRUMENTS.map(({ id, label }) => (
+                                <MenuItem key={id} value={id} sx={{ fontSize: perfTokens.fontSize.sm }}>
+                                    {label}
                                 </MenuItem>
                             ))}
                         </Select>

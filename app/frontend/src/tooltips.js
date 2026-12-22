@@ -27,7 +27,7 @@ export const TIPS = {
         launchQuant: "Launch quantization — match Ableton's",
         deleteFineTuned: 'Delete fine-tuned model',
         deleteLora: 'Delete LoRA',
-        promptKey: 'Auto-inject Key. Leave empty to skip.',
+        promptKey: 'Key for channels set to Bass, Synth, Pad, Piano or Guitar. Leave empty to skip.',
         timeSig: 'Auto-inject Time signature. Leave empty to skip.',
         link: ({ installing, available, enabled, peers }) =>
             installing
@@ -56,10 +56,6 @@ export const TIPS = {
             isDistilled
                 ? 'Locked at 8 steps for distilled SA3 models — pick a *-base checkpoint to override'
                 : 'Diffusion steps per generation (more = higher quality, slower)',
-        bpmInject: (on, bpm) =>
-            on
-                ? `Injecting master BPM (${Math.round(bpm)}) into prompts — click to disable`
-                : 'Click to auto-inject the master BPM (top bar) into every prompt',
     },
 
     // PerformanceChannel.js — per-channel strip.
@@ -73,6 +69,12 @@ export const TIPS = {
                     ? 'Sidechain on — this channel ducks all the others'
                     : 'Sidechain — duck all other channels under this one',
         batch: "Batch generate Fragments and cue below.",
+        instrument: (free, sent) =>
+            free
+                ? 'Instrument — pick one to ask the model for that part alone. Free sends your text as it is.'
+                : sent
+                    ? `Sends: ${sent}`
+                    : 'Asks the model for this instrument alone, at the master tempo',
         loop: (looping, durationMode) =>
             looping
                 ? (durationMode === 'bars'

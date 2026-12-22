@@ -28,6 +28,7 @@ import { useTheme } from '@mui/material/styles';
 import RotaryKnob from './RotaryKnob';
 import LoraStack from './LoraStack';
 import { isLoraCompatible } from '../utils/loraMatch';
+import { buildPrompt } from '../utils/instrumentPrompt';
 import { TIPS } from '../tooltips';
 import Tooltip from './Tooltip';
 import {
@@ -206,7 +207,6 @@ function PerformancePanelInner({
         Array.from({ length: CHANNEL_COUNT }, () => ({ loaded: false, playing: false }))
     );
     const [promptKey, setPromptKey] = useState(session.promptKey ?? '');
-    const [promptInjectBpm, setPromptInjectBpm] = useState(session.promptInjectBpm ?? false);
     const [masterReverbIR, setMasterReverbIR] = useState(session.masterReverbIR ?? 'hall');
     const [masterDelayDivision, setMasterDelayDivision] = useState(session.masterDelayDivision ?? '1/4');
 
@@ -397,7 +397,6 @@ function PerformancePanelInner({
         setCueGain(dbToGain(cueDb));
     }, [cueDb, updateGlobal]);
     useEffect(() => { updateGlobal('promptKey', promptKey); }, [promptKey, updateGlobal]);
-    useEffect(() => { updateGlobal('promptInjectBpm', promptInjectBpm); }, [promptInjectBpm, updateGlobal]);
     useEffect(() => {
         updateGlobal('masterReverbIR', masterReverbIR);
         engineRef.current?.setMasterReverbIR?.(masterReverbIR);
@@ -980,7 +979,7 @@ function PerformancePanelInner({
         return () => window.removeEventListener('keydown', onKey);
     }, [midi?.learnMode, midi?.exitLearnMode]);
 
-    const generateForChannel = async ({ prompt, duration, alignBars, alignBpm, loopStitch, batchSize = 1, initAudioPath, initNoiseLevel, onBlob }) => {
+    const generateForChannel = async ({ prompt, instrument, duration, alignBars, alignBpm, loopStitch, batchSize = 1, initAudioPath, initNoiseLevel, onBlob }) => {
         setError(null);
         if (!selectedModel) {
             const msg = 'Pick a model first.';
@@ -988,22 +987,7 @@ function PerformancePanelInner({
             throw new Error(msg);
         }
 
-        // Auto-inject Key / BPM / Time sig when populated. Skip a field if
-        // its value already appears in the user's prompt so we don't double
-        // up. BPM is a toggle — when on we grab the live master BPM from
-        // the top bar (so it tracks tempo changes).
-        const trimmed = (prompt || '').trim();
-        const lower = trimmed.toLowerCase();
-        const additions = [];
-        if (promptKey.trim() && !lower.includes(promptKey.trim().toLowerCase())) {
-            additions.push(promptKey.trim());
-        }
-        if (promptInjectBpm && !/\b\d{2,3}\s*bpm\b/i.test(trimmed)) {
-            additions.push(`${Math.round(bpm)} BPM`);
-        }
-        const finalPrompt = additions.length > 0
-            ? `${trimmed}${trimmed ? ', ' : ''}${additions.join(', ')}`
-            : trimmed;
+        const finalPrompt = buildPrompt({ text: prompt, instrument, bpm, key: promptKey });
 
         let baseSeed;
         if (randomSeed) {
@@ -1852,58 +1836,27 @@ function PerformancePanelInner({
                     </Box>
                 </Popover>
 
-                {/* Prompt auto-inject — Key and the master tempo, appended to
-                    every generated prompt when set. */}
+                {/* Key for the pitched instruments picked on the channels
+                    (utils/instrumentPrompt.js). */}
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                     <Box component="span" sx={perfTokens.labelMuted}>
-                        Add to prompt
+                        Key
                     </Box>
                     <Tooltip title={TIPS.perf.promptKey} placement="top" arrow enterDelay={500}>
                         <TextField
                             size="small"
-                            placeholder="Key"
+                            placeholder="E minor"
                             value={promptKey}
                             onChange={(e) => setPromptKey(e.target.value)}
                             inputProps={{
-                                'aria-label': 'Key to inject into prompt',
+                                'aria-label': 'Key for pitched instruments',
                                 style: {
                                     fontSize: perfTokens.fontSize.sm,
                                     fontWeight: perfTokens.weight.bold,
                                 },
                             }}
-                            sx={{ ...styles.pillControl, width: 78 }}
+                            sx={{ ...styles.pillControl, width: 92 }}
                         />
-                    </Tooltip>
-                    <Tooltip
-                        title={TIPS.perf.bpmInject(promptInjectBpm, bpm)}
-                        placement="top"
-                        arrow
-                        enterDelay={500}
-                    >
-                        <ButtonBase
-                            onClick={() => setPromptInjectBpm((p) => !p)}
-                            aria-label={promptInjectBpm ? 'Disable master BPM injection' : 'Enable master BPM injection'}
-                            aria-pressed={promptInjectBpm}
-                            sx={(theme) => ({
-                                height: perfTokens.height.compact,
-                                minWidth: 62,
-                                px: 1,
-                                borderRadius: '999px',
-                                // Lights up only when on; otherwise a plain control pill.
-                                backgroundColor: promptInjectBpm ? perfColors.master : theme.palette.fragmenta.control,
-                                color: promptInjectBpm ? onFill(perfColors.master) : 'text.secondary',
-                                fontSize: perfTokens.fontSize.sm,
-                                fontWeight: perfTokens.weight.bold,
-                                fontVariantNumeric: 'tabular-nums',
-                                transition: 'background-color 120ms, color 120ms, border-color 120ms',
-                                '&:hover': {
-                                    backgroundColor: promptInjectBpm ? perfColors.master : theme.palette.fragmenta.controlHover,
-                                    color: promptInjectBpm ? onFill(perfColors.master) : 'text.secondary',
-                                },
-                            })}
-                        >
-                            BPM
-                        </ButtonBase>
                     </Tooltip>
                 </Box>
             </Paper>
@@ -1924,6 +1877,7 @@ function PerformancePanelInner({
                             engine={engineRef.current}
                             playing={channelStates[i]?.playing || false}
                             onGenerate={generateForChannel}
+                            promptKey={promptKey}
                             canGenerate={Boolean(selectedModel)}
                             onMuteSoloChange={handleMuteSoloChange}
                             sidechainOwner={sidechainOwner}
