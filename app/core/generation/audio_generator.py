@@ -82,6 +82,15 @@ class GenerationStopped(Exception):
     """Raised when an in-flight generation is interrupted by a stop request."""
 
 
+# What the Performance page's instrument picker puts before the typed text.
+_INSTRUMENT_TEMPLATE = re.compile(r"^TrackType: Instrument, Instruments: ([^,]+), ")
+
+
+def _name_from_prompt(prompt: str) -> str:
+    """The file name's prompt part: "drums_dark_techno", not the template's tags."""
+    return _slugify(_INSTRUMENT_TEMPLATE.sub(r"\1 ", prompt or ""))
+
+
 def _slugify(text: str, max_len: int = 40) -> str:
     s = re.sub(r"[^a-zA-Z0-9_-]+", "_", text or "")
     return s[:max_len].strip("_").lower() or "audio"
@@ -431,7 +440,7 @@ class AudioGenerator:
         out_dir = self.config.get_path("output")
         out_dir.mkdir(parents=True, exist_ok=True)
         ts = time.strftime("%Y%m%d_%H%M%S")
-        base = f"{ts}_{model_id}_{_slugify(prompt)}"
+        base = f"{ts}_{model_id}_{_name_from_prompt(prompt)}"
         # The timestamp has 1 s resolution; back-to-back fast generations of
         # the same prompt would silently overwrite each other without a
         # uniquing suffix.

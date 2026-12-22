@@ -298,6 +298,14 @@ def test_progress_follows_the_steps_and_ends_complete():
     assert end["phase"] == "complete" and end["is_generating"] is False and end["progress"] == 100
 
 
+def test_file_names_skip_the_instrument_template():
+    name = G._name_from_prompt
+    assert name("TrackType: Instrument, Instruments: Drums, dark techno, 122 BPM") == "drums_dark_techno_122_bpm"
+    assert name("TrackType: Instrument, Instruments: Synth Pad, slow") == "synth_pad_slow"
+    assert name("dark techno") == "dark_techno"
+    assert name("") == "audio"
+
+
 def test_stop_during_sampling_leaves_no_file():
     gen_holder = {}
 
