@@ -14,6 +14,8 @@ import gc
 import importlib
 import math
 import os
+import re
+import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -50,6 +52,41 @@ CODECS = {
     "same-l": {"decoder": ("models.defs.same_l_decoder", "same_l_decoder_f32.npz"), "chunk": (128, 8),
                "encoder": ("models.defs.same_l_encoder", "same_l_encoder_f32.npz"), "modulo": 16},
 }
+
+
+def _nax_override(macos: str, chip: str) -> Optional[str]:
+    """The GPU name to give MLX so an M5 or newer works on macOS 26.0 and 26.1.
+
+    MLX's macOS 26 wheel is built for 26.2 but also installs on 26.0 and 26.1,
+    where it picks M5-only kernels the system can't compile (ml-explore/mlx#4525,
+    closed without a fix). Named as the M4 generation, MLX uses its regular ones.
+    """
+    version = re.match(r"26\.(\d+)", macos)
+    generation = re.match(r"Apple M(\d+)", chip)
+    if not version or int(version[1]) >= 2 or not generation or int(generation[1]) < 5:
+        return None
+    size = "d" if "Ultra" in chip else "s" if "Max" in chip else "g"
+    return f"applegpu_g16{size}"
+
+
+def _avoid_missing_nax_kernels() -> None:
+    """MLX reads the variable once, so this has to run before anything imports it."""
+    if sys.platform != "darwin" or os.environ.get("MLX_METAL_GPU_ARCH"):
+        return
+    try:
+        # sysctl, not platform.mac_ver(): macOS can report a compatibility version to Python.
+        macos, chip = subprocess.run(
+            ["/usr/sbin/sysctl", "-n", "kern.osproductversion", "machdep.cpu.brand_string"],
+            capture_output=True, text=True, timeout=5, check=True).stdout.splitlines()[:2]
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return
+    arch = _nax_override(macos, chip)
+    if arch:
+        os.environ["MLX_METAL_GPU_ARCH"] = arch
+        logger.info("%s on macOS %s: MLX runs without the M5 kernels, which need macOS 26.2", chip, macos)
+
+
+_avoid_missing_nax_kernels()
 
 
 def weight_files(model_id: str) -> List[str]:

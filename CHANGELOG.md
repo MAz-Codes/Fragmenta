@@ -32,6 +32,8 @@ All notable changes to Fragmenta are listed here. The format follows
   both from one knob maps the way you moved it.
 
 ### Fixed
+- Mac with an M5 chip on macOS 26.0 or 26.1: generating with an MLX model no
+  longer fails with "Unable to load kernel" (#24).
 - Windows: Settings → Audio lists every output device, not only the system one.
 - A failed generation shows the error message instead of `[object Object]`.
 - Auto-annotate's progress bar moves while it works.
