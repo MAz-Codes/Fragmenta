@@ -1357,6 +1357,7 @@ export default function PerformanceChannel({
                         value={knobs.pitch ?? 0}
                         min={-PITCH_RANGE}
                         max={PITCH_RANGE}
+                        ticks
                         size={52}
                         color={deep}
                         busy={pitchBusy}

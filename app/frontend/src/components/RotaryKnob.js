@@ -6,6 +6,8 @@ import { useTheme } from '@mui/material/styles';
 const SWEEP = 135;
 // Vertical drag distance for the whole range (detent included).
 const DRAG_PX = 160;
+// With `ticks`, the drag distance from one step to the next instead.
+const DRAG_PX_PER_TICK = 10;
 
 const toRad = (deg) => ((deg - 90) * Math.PI) / 180;
 const polar = (c, r, deg) => [c + r * Math.cos(toRad(deg)), c + r * Math.sin(toRad(deg))];
@@ -27,12 +29,13 @@ function arc(c, r, from, to) {
  *
  * Props: value, min, max, step (1), center (0: reset/detent point),
  * origin (where the arc starts; defaults to `center`), detent (1), size (28),
- * color (the arc), busy (dims while a change is applied), format(v),
+ * ticks (a mark around the knob for every step, longer at the ends and the
+ * centre; the value's own mark is lit), color (the arc), busy (dims while a change is applied), format(v),
  * label (shown under the knob, with the value; without it the value sits
  * in the middle unless valueInside is false), ariaLabel, onChange(v).
  */
 export default function RotaryKnob({
-    value, min, max, step = 1, center = 0, origin, detent = 1, size = 28,
+    value, min, max, step = 1, center = 0, origin, detent = 1, size = 28, ticks = false,
     color, busy = false, format = (v) => String(v), label, valueInside = true, ariaLabel, onChange,
 }) {
     const theme = useTheme();
@@ -74,8 +77,9 @@ export default function RotaryKnob({
     const onPointerMove = (e) => {
         if (!drag.current) return;
         const span = (max - min) + 2 * detent;
+        const dragPx = ticks ? (span / step) * DRAG_PX_PER_TICK : DRAG_PX;
         const raw = Math.min(max + detent, Math.max(min - detent,
-            drag.current.raw + ((drag.current.y - e.clientY) * span) / DRAG_PX));
+            drag.current.raw + ((drag.current.y - e.clientY) * span) / dragPx));
         emit(fromRaw(raw));
     };
     const endDrag = (e) => {
@@ -104,6 +108,15 @@ export default function RotaryKnob({
     // Indicator line from near the centre out toward the rim.
     const [ix0, iy0] = polar(c, body * (valueBelow ? 0.3 : 0.62), a);
     const [ix1, iy1] = polar(c, body - (big ? 4 : 1.5), a);
+    const tickMarks = ticks
+        ? Array.from({ length: Math.round((max - min) / step) + 1 }, (_, i) => {
+            const v = min + i * step;
+            const from = r + stroke / 2 + 1.5;
+            const [x1, y1] = polar(c, from, angle(v));
+            const [x2, y2] = polar(c, from + (v === min || v === max || v === center ? 4.5 : 2.5), angle(v));
+            return { v, x1, y1, x2, y2 };
+        })
+        : [];
     const gradId = `knob-body-${size}`;
 
     const knob = (
@@ -148,6 +161,10 @@ export default function RotaryKnob({
                     strokeWidth={stroke} strokeLinecap="round" />
                 <path d={arc(c, r, Math.min(a0, a), Math.max(a0, a))} fill="none" stroke={arcColor}
                     strokeWidth={stroke} strokeLinecap="round" />
+                {tickMarks.map(({ v, ...line }) => (
+                    <line key={v} {...line} stroke={v === value ? arcColor : 'currentColor'}
+                        strokeOpacity={v === value ? 1 : 0.35} strokeWidth={v === value ? 1.8 : 1} strokeLinecap="round" />
+                ))}
                 {/* Sculpted body: a soft drop, then the lit face. */}
                 <circle cx={c} cy={c + (big ? 1.6 : 1.2)} r={body} fill="currentColor" fillOpacity={0.10} />
                 <circle cx={c} cy={c} r={body} fill={`url(#${gradId})`} stroke="currentColor" strokeOpacity={0.08} strokeWidth={1} />
