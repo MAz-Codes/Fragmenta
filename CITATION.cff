@@ -7,6 +7,7 @@ authors:
   - family-names: "Azimi"
     given-names: "Misagh"
     orcid: "https://orcid.org/0009-0006-4330-0742"
+    website: "https://misaghazimi.com"
 version: 1.3.0
 date-released: 2026-11-02
 doi: "10.5281/zenodo.20692998"

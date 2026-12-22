@@ -1,7 +1,9 @@
 {
   "name": "fragmenta-desktop",
   "version": "1.3.0",
-  "description": "Fragmenta",
+  "description": "Fragmenta by Misagh Azimi: open-source text-to-audio pipeline for musicians",
+  "author": "Misagh Azimi (https://misaghazimi.com)",
+  "homepage": "https://misaghazimi.com/fragmenta",
   "type": "module",
   "scripts": {
     "dev": "vite",
