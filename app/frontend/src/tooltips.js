@@ -69,9 +69,9 @@ export const TIPS = {
                     ? 'Sidechain on — this channel ducks all the others'
                     : 'Sidechain — duck all other channels under this one',
         batch: "Batch generate Fragments and cue below.",
-        instrument: (free, sent) =>
+        instrument: (free, barsMode, sent) =>
             free
-                ? 'Instrument — pick one to ask the model for that part alone. Free sends your text as it is.'
+                ? `Instrument — pick one to ask the model for that part alone. Free sends ${barsMode && sent ? `“${sent}”` : barsMode ? 'your text and the master tempo' : 'your text as it is'}.`
                 : sent
                     ? `Sends: ${sent}`
                     : 'Asks the model for this instrument alone, at the master tempo',

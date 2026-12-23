@@ -979,7 +979,7 @@ function PerformancePanelInner({
         return () => window.removeEventListener('keydown', onKey);
     }, [midi?.learnMode, midi?.exitLearnMode]);
 
-    const generateForChannel = async ({ prompt, instrument, duration, alignBars, alignBpm, loopStitch, batchSize = 1, initAudioPath, initNoiseLevel, onBlob }) => {
+    const generateForChannel = async ({ prompt, instrument, barsMode, duration, alignBars, alignBpm, loopStitch, batchSize = 1, initAudioPath, initNoiseLevel, onBlob }) => {
         setError(null);
         if (!selectedModel) {
             const msg = 'Pick a model first.';
@@ -987,7 +987,7 @@ function PerformancePanelInner({
             throw new Error(msg);
         }
 
-        const finalPrompt = buildPrompt({ text: prompt, instrument, bpm, key: promptKey });
+        const finalPrompt = buildPrompt({ text: prompt, instrument, bpm, key: promptKey, barsMode });
 
         let baseSeed;
         if (randomSeed) {

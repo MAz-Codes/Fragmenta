@@ -627,6 +627,7 @@ export default function PerformanceChannel({
             await onGenerate({
                 prompt,
                 instrument,
+                barsMode: inBarsMode,
                 duration: effectiveDuration,
                 batchSize,
                 // Only forward alignment params in bars mode — seconds mode
@@ -668,6 +669,7 @@ export default function PerformanceChannel({
             await onGenerate({
                 prompt: promptSnap,
                 instrument,
+                barsMode: inBarsMode,
                 duration: effectiveDuration,
                 batchSize: 1,
                 initAudioPath: up.data.path,
@@ -1130,8 +1132,8 @@ export default function PerformanceChannel({
                     {/* Instrument: wraps the prompt in the model's own tags for
                         one isolated part. The tooltip shows what is sent. */}
                     <Tooltip
-                        title={TIPS.channel.instrument(instrument === FREE,
-                            buildPrompt({ text: prompt, instrument, bpm, key: promptKey }))}
+                        title={TIPS.channel.instrument(instrument === FREE, durationMode === 'bars',
+                            buildPrompt({ text: prompt, instrument, bpm, key: promptKey, barsMode: durationMode === 'bars' }))}
                         placement="top"
                         enterDelay={500}
                     >

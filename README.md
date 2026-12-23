@@ -214,7 +214,7 @@ With `Q` set to anything other than None, channel launches snap to the next quan
 Click **MIDI Learn** in the toolbar to enter learn mode, then click any UI element and move a hardware knob/button to bind it. Mappings persist across sessions.
 
 **Other:**
-- **Instrument:** pick Drums, Bass, Synth, Pad, Piano or Guitar on a channel, and Fragmenta asks the model for that part alone at the master tempo. All but Drums also follow the **Key** in the top bar. A key or tempo you type yourself wins, and hovering over the picker shows the exact prompt. **Free** sends your text as it is.
+- **Instrument:** pick Drums, Bass, Synth, Pad, Piano or Guitar on a channel, and Fragmenta asks the model for that part alone at the master tempo. All but Drums also follow the **Key** in the top bar. A key or tempo you type yourself wins, and hovering over the picker shows the exact prompt. **Free** sends your text as it is, plus the master tempo in Bars mode.
 - **Shared inference steps and seed** with the Generation page.
 
 

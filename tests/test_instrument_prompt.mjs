@@ -5,6 +5,7 @@ import assert from 'node:assert';
 import { buildPrompt, INSTRUMENTS } from '../app/frontend/src/utils/instrumentPrompt.js';
 
 const p = (text, instrument, key = 'E minor', bpm = 122) => buildPrompt({ text, instrument, key, bpm });
+const bars = (text, instrument = 'free', bpm = 122) => buildPrompt({ text, instrument, key: 'E minor', bpm, barsMode: true });
 
 assert.equal(p('dark techno', 'drums'), 'TrackType: Instrument, Instruments: Drums, dark techno, 122 BPM', 'drums never get the key');
 assert.equal(p('noisy riff', 'bass'), 'TrackType: Instrument, Instruments: Bass, noisy riff, E minor, 122 BPM');
@@ -20,5 +21,14 @@ assert.equal(p('a minor detail', 'pad'), 'TrackType: Instrument, Instruments: Sy
 assert.equal(p('TrackType: Music, funk', 'drums'), 'TrackType: Music, funk', 'typed tags win');
 assert.equal(p('riff, ', 'bass', '', 121.6), 'TrackType: Instrument, Instruments: Bass, riff, 122 BPM');
 assert.equal(p('  ', 'drums'), '', 'no text, no prompt');
+assert.equal(p('dark techno', 'free'), 'dark techno', 'Free adds nothing in Sec mode');
+assert.equal(bars('dark techno, '), 'dark techno, 122 BPM', 'Free gets the tempo in Bars mode, never the key');
+assert.equal(bars('dark techno', undefined, 121.6), 'dark techno, 122 BPM');
+assert.equal(bars('  '), '', 'no text, no prompt');
+for (const typed of ['techno 90 bpm', 'techno, 90.5 BPM', 'Genre: Techno, BPM: 128', 'techno, bpm 128']) {
+    assert.equal(bars(typed), typed, `a typed tempo wins: ${typed}`);
+}
+assert.equal(bars('riff, BPM: 128', 'bass'), 'TrackType: Instrument, Instruments: Bass, riff, BPM: 128, E minor');
+assert.equal(bars('TrackType: Music, funk', 'drums'), 'TrackType: Music, funk, 122 BPM', 'typed tags still get the tempo');
 assert.equal(INSTRUMENTS[0].id, 'free');
 console.log('all passed');
