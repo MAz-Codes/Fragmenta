@@ -20,6 +20,7 @@ Routes:
     POST   /api/bend/live/stop            live mode off
     GET    /api/bend/live/status
     GET    /api/bend/live/next?after=N    long-poll the next rendered chunk (WAV)
+    POST   /api/bend/live/keep            save the clip as heard, bent + clean, and log it
 """
 from __future__ import annotations
 
@@ -460,3 +461,71 @@ def bend_live_next():
         resp.headers["X-Live-Warnings"] = json.dumps(meta["warnings"][:8], ensure_ascii=True)
     resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+def _write_kept(gen, audio, params, *, patch, index, warnings):
+    """One kept clip into output/, with the sidecar the fragments list reads."""
+    path = gen._finalize(audio, prompt=params.get("prompt") or "", model_id=params["model_id"])
+    sidecar = {
+        "filename": path.name,
+        "created_at": time.time(),
+        "prompt": params.get("prompt") or "",
+        "model_id": params["model_id"],
+        "duration": audio.shape[-1] / 44100,
+        "seed": int(params.get("seed") or 0),
+        "steps": params.get("steps"),
+        "batch_size": 1,
+        "loras": params.get("loras") or [],
+        "bend_patch": patch,
+        "bend_warnings": warnings or None,
+        "bend_live": {"chunk_sec": params["chunk_sec"], "index": index},
+    }
+    try:
+        path.with_suffix(path.suffix + ".json").write_text(
+            json.dumps(sidecar, indent=2), encoding="utf-8")
+    except OSError as exc:
+        logger.warning("Failed to write fragment sidecar for %s: %s", path.name, exc)
+    return path.name
+
+
+@bend_bp.route("/api/bend/live/keep", methods=["POST"])
+def bend_live_keep():
+    """Keep: the clip as heard (this circuit, seed, prompt and length) as a
+    file, its clean twin beside it, and a row in the Bending Log under `name`.
+    Works while playing and after Stop."""
+    data = request.get_json(silent=True) or {}
+    params, err = _live_params(data)
+    if err:
+        return jsonify({"error": err}), 400
+    if not params.get("model_id") or not params.get("bend_patch") or not params.get("chunk_sec"):
+        return jsonify({"error": "model_id, bend_patch and chunk_sec are required"}), 400
+    from app.core.generation.audio_generator import GenerationStopped
+    try:
+        session = _live_session()
+        cap = session.capture(params)
+        gen = generator_provider()
+        bent = _write_kept(gen, cap["bent"], params, patch=params["bend_patch"],
+                           index=cap["index"], warnings=cap["warnings"])
+        clean = _write_kept(gen, cap["clean"], params, patch=None,
+                            index=cap["index"], warnings=None)
+    except GenerationStopped:
+        return jsonify({"error": "Stopped before it was kept."}), 409
+    except Exception as e:  # noqa: BLE001
+        logger.exception("Keep failed")
+        return jsonify({"error": str(e)}), 500
+    root = get_config().project_root
+    loras = []
+    for l in params.get("loras") or []:
+        path = Path(l["path"])
+        loras.append({**l, "path": str(path.relative_to(root)) if path.is_relative_to(root) else str(path)})
+    log_id = None
+    try:
+        log_id = _log().append(
+            model_id=params["model_id"], patch=params["bend_patch"],
+            prompt=params.get("prompt") or "", seed=int(params.get("seed") or 0),
+            duration=params["chunk_sec"], steps=params.get("steps"), fragment=bent,
+            warnings=cap["warnings"], loras=loras, note=str(data.get("name") or ""),
+            live={"chunk_sec": params["chunk_sec"], "index": cap["index"]})
+    except OSError as exc:
+        logger.warning("Bending Log append failed: %s", exc)
+    return jsonify({"bent": bent, "clean": clean, "log_id": log_id, "warnings": cap["warnings"]})

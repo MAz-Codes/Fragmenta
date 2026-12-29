@@ -50,9 +50,8 @@ export default function BendingLogPanel({ entries, registry, modelId = '', onRec
     if (!entries.length) {
         return (
             <Typography variant="body2" color="textSecondary" sx={{ py: 2, textAlign: 'center' }}>
-                No bends logged yet for this model. Every bent generation lands
-                here — note down what it did to the sound, and recall any row
-                back into the rack.
+                Nothing kept yet for this model. Every bend you keep lands here
+                — note down what it did to the sound, and play any row again.
             </Typography>
         );
     }
@@ -126,7 +125,7 @@ export default function BendingLogPanel({ entries, registry, modelId = '', onRec
                             </Typography>
                         )}
                     </Box>
-                    <Tooltip title="Recall this bend into the rack">
+                    <Tooltip title="Play this bend again: it goes back on the board as it was">
                         <IconButton size="small" onClick={() => onRecall(e)}>
                             <RecallIcon size={15} />
                         </IconButton>

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Box, Typography, ToggleButton, ToggleButtonGroup, Slider, useTheme } from '@mui/material';
-import { Radio as LiveIcon } from 'lucide-react';
+import { Box, Button, Typography, ToggleButton, Slider, useTheme } from '@mui/material';
+import { Radio as LiveIcon, Play as PlayIcon, Square as StopIcon, SkipForward as NextIcon } from 'lucide-react';
 import Tooltip from '../Tooltip';
 import api from '../../api';
 import { TIPS } from '../../tooltips';
@@ -11,37 +11,31 @@ import { faderPosToDb, faderDbToPos, FADER_MAX_DB } from '../../utils/faderLaw';
 import { performanceChannelStyles as chStyles } from '../../theme';
 
 /**
- * Playback — hear a bend change while it is being changed. A mode, off by
- * default; the board and the rack play their takes exactly as before
- * until Loop or Stream is picked.
+ * Playback — hear a bend change while it is being changed.
  *
- *   Loop    one clip (this seed and prompt, the board's / rack's length)
- *           loops; every change re-renders it — same material, bent
- *           differently — and the player crossfades to the new render at
- *           the same position. Delay = one render.
- *   Stream  the model keeps continuing what was just played, one chunk at
- *           a time, with the bend as it is now. Changes land in the next
- *           chunk; the sound evolves instead of looping.
+ * Play loops one clip (this seed, prompt and length). Every change to the
+ * bend re-renders that same clip and the player crossfades to the new render
+ * at the same position, about one render later: the material stays put, so
+ * what is heard changing is the bend. Next moves on to the following
+ * stretch of the music, which then loops.
  *
- * Both run on the backend's chunk chain (app/core/bending/live.py): the
- * clip is cut from the middle of a longer render, never from a clip's
- * wound-down end, and what the stream continues from is always a clean
- * render, so a bend never feeds back into itself.
+ * It runs on the backend's chunk chain (app/core/bending/live.py): the clip
+ * is cut from the middle of a longer render, never from a clip's wound-down
+ * end, and what Next continues from is always a clean render, so a bend
+ * never feeds back into itself.
  *
  * Playback goes through one Performance channel strip (a one-channel
  * PerformanceEngine: the same filter, gain, delay and reverb sends, master
  * limiter and output routing as the Performance page), so the live sound
  * can be played like a channel there. One buffer source at a time on a
- * shared timeline: a re-render of the chunk being played swaps in with an
- * equal-power crossfade; a new chunk is scheduled at the loop boundary
- * (or straight after, when flowing) so the chain stays continuous.
+ * shared timeline: a re-render of the clip being played swaps in with an
+ * equal-gain crossfade; a new clip (Next) is scheduled at the loop boundary.
  *
  * params: {model_id, prompt, steps, seed, loras, bend_patch} — sent on
  *   start and, debounced, whenever it changes.
  */
 const XFADE = 0.08;          // s, swap crossfade
 const EDGE = 0.003;          // s, fade at a chunk's edges so a loop wrap never clicks
-const LEAD_MIN = 1.0;        // s of audio kept ahead at least when flowing
 const STORE_KEY = 'fragmenta.bend.live.v1';
 
 // Same knobs, ranges and tapers as a Performance channel (PerformanceChannel.js).
@@ -86,30 +80,28 @@ const fadeEdges = (buffer) => {
     return buffer;
 };
 
-export default function BendLive({ mode, onModeChange, params, loopSeconds = 5, disabled = false, onNotice, accent }) {
+export default function BendLive({
+    on, onChange, params, length, onLengthChange, disabled = false, onNotice, onLoading, accent,
+}) {
     const theme = useTheme();
     const stored = useRef(readStore()).current;
-    const on = mode !== 'off';
-    const loop = mode === 'loop';
-    const [chunkSec, setChunkSec] = useState(stored.chunkSec || 4);
-    // The chain's chunk length: the board's / rack's length when looping,
-    // the stream's own slider when streaming.
-    const lengthSec = loop ? Number(loopSeconds) || 5 : chunkSec;
     const [knobs, setKnobs] = useState({ ...DEFAULT_KNOBS, ...(stored.knobs || {}) });
-    const [status, setStatus] = useState({ renderMs: null, count: 0, chunk: null, ahead: 0, gaps: 0, error: null, waiting: false });
+    const [status, setStatus] = useState({ renderMs: null, count: 0, error: null });
     const engineRef = useRef(null);      // PerformanceEngine(1); channels[0] is ours
+    // A change has been sent and the clip that carries it isn't here yet.
+    const [waiting, setWaiting] = useState(false);
+    const askedRef = useRef(0);          // version the backend gave the last change
+    const heardRef = useRef(0);          // version of the last clip received
     const curRef = useRef(null);         // { src, gain, startAt, duration, chunk }
-    const gapsRef = useRef(0);
     const runRef = useRef(0);            // bumps on every start/stop; stale loops exit
     const seqRef = useRef(0);
     const meterRef = useRef(null);
     const meterRafRef = useRef(null);
-    const loopRef = useRef(loop);
-    loopRef.current = loop;
-    const onToggle = (v) => { if (!v) onModeChange?.('off'); };
-    const paramsKey = JSON.stringify(params || {});
-    const paramsRef = useRef(params);
-    paramsRef.current = params;
+    // The length travels with the rest: a new one is new material, like a seed.
+    const body = { ...(params || {}), loop: true, chunk_sec: length };
+    const paramsKey = JSON.stringify(body);
+    const paramsRef = useRef(body);
+    paramsRef.current = body;
     const onRef = useRef(on);
     onRef.current = on;
     const knobsRef = useRef(knobs);
@@ -146,13 +138,21 @@ export default function BendLive({ mode, onModeChange, params, loopSeconds = 5, 
             try { cur.gain.gain.cancelScheduledValues(0); cur.gain.gain.value = 0; cur.src.stop(); } catch { /* done */ }
             curRef.current = null;
         }
-        gapsRef.current = 0;
     };
 
-    // When the chunk being played ends its current pass: the end of the
+    // Every request that changes the sound answers with a version number.
+    const send = (route, body) => {
+        const run = runRef.current;
+        return api.post(`/api/bend/live/${route}`, body).then(({ data }) => {
+            if (runRef.current !== run) return;
+            askedRef.current = Math.max(askedRef.current, Number(data?.version) || 0);
+            setWaiting(askedRef.current > heardRef.current);
+        });
+    };
+
+    // When the clip being played ends its current pass: the end of the
     // first pass for one not started yet, otherwise the next multiple of its
-    // length. The same whether it loops or not, so switching Loop off lets
-    // the pass finish instead of cutting it.
+    // length.
     const boundaryOf = (cur, now) => {
         if (!cur) return now + 0.05;
         if (now < cur.startAt) return cur.startAt + cur.duration;
@@ -166,18 +166,28 @@ export default function BendLive({ mode, onModeChange, params, loopSeconds = 5, 
         gain.connect(strip().hpf);     // into the channel strip's filter → gain → sends → master
         const src = c.createBufferSource();
         src.buffer = buffer;
-        src.loop = loopRef.current;
+        src.loop = true;
         src.connect(gain);
         return { src, gain };
     };
 
-    // A re-render of the chunk being played: swap at the same position.
+    // A re-render of the clip being played: swap at the same position. One
+    // that is only scheduled (Next, not started yet) is replaced at its start
+    // time: starting it now would cut the clip still playing.
     const swap = (buffer, chunk) => {
         const c = ctx();
         const now = c.currentTime;
         const prev = curRef.current;
-        let offset = 0;
-        if (prev && now >= prev.startAt) offset = (now - prev.startAt) % prev.duration;
+        if (prev && now < prev.startAt) {
+            const at = prev.startAt;
+            const next = makeSource(buffer, at, 1);
+            next.src.start(at);
+            try { prev.src.stop(); } catch { /* done */ }
+            try { prev.gain.disconnect(); } catch { /* done */ }
+            curRef.current = { ...next, startAt: at, duration: buffer.duration, chunk };
+            return;
+        }
+        const offset = prev ? (now - prev.startAt) % prev.duration : 0;
         const { src, gain } = makeSource(buffer, now, prev ? 0 : 1);
         if (prev) gain.gain.linearRampToValueAtTime(1, now + XFADE);
         src.start(now, offset);
@@ -189,16 +199,12 @@ export default function BendLive({ mode, onModeChange, params, loopSeconds = 5, 
         curRef.current = { src, gain, startAt: now - offset, duration: buffer.duration, chunk };
     };
 
-    // The next chunk of the chain: after the current one's pass (or end).
+    // Another clip (Next, a new seed, a new length): after the current pass.
     const append = (buffer, chunk) => {
         const c = ctx();
         const now = c.currentTime;
         const prev = curRef.current;
-        let at = boundaryOf(prev, now);
-        if (at < now + 0.02) {
-            if (prev) gapsRef.current += 1;   // ran dry: a gap, then carry on
-            at = now + 0.05;
-        }
+        const at = Math.max(boundaryOf(prev, now), now + 0.05);
         const { src, gain } = makeSource(buffer, at, 1);
         src.start(at);
         if (prev) {
@@ -207,30 +213,10 @@ export default function BendLive({ mode, onModeChange, params, loopSeconds = 5, 
         curRef.current = { src, gain, startAt: at, duration: buffer.duration, chunk };
     };
 
-    const aheadNow = () => {
-        const e = engineRef.current;
-        const cur = curRef.current;
-        if (!e || !cur) return 0;
-        return Math.max(0, boundaryOf(cur, e.ctx.currentTime) - e.ctx.currentTime);
-    };
-
-    // The pull loop: one long-poll after another while Live is on.
+    // The pull loop: one long-poll after another while playing. The answer
+    // comes when a change has been rendered.
     const pull = async (run) => {
-        let lastRenderMs = null;
         while (runRef.current === run && onRef.current) {
-            // Flowing: ask only when the chunk playing is about to end, so
-            // what is heard stays as close to the knobs as the render allows.
-            // Looping: ask straight away; the answer comes with a change or Next.
-            if (!loopRef.current && curRef.current) {
-                const lead = Math.max(LEAD_MIN, (lastRenderMs || 800) / 1000 * 1.3 + 0.3);
-                const ahead = aheadNow();
-                if (ahead > lead) {
-                    setStatus(st => ({ ...st, ahead, gaps: gapsRef.current }));
-                    await new Promise(r => setTimeout(r, Math.min(250, (ahead - lead) * 1000)));
-                    continue;
-                }
-            }
-            setStatus(st => ({ ...st, waiting: true }));
             let resp;
             try {
                 resp = await fetch(`/api/bend/live/next?after=${seqRef.current}&timeout=25`, { cache: 'no-store' });
@@ -243,12 +229,13 @@ export default function BendLive({ mode, onModeChange, params, loopSeconds = 5, 
             if (!resp.ok) {
                 let msg = `Live render failed (HTTP ${resp.status}).`;
                 try { msg = (await resp.json())?.error || msg; } catch { /* keep */ }
-                setStatus(st => ({ ...st, error: msg, waiting: false }));
+                setStatus(st => ({ ...st, error: msg }));
                 onNotice?.('error', msg);
-                onToggle?.(false);
+                onChange?.(false);
                 return;
             }
             const seq = parseInt(resp.headers.get('x-live-seq') || '0', 10);
+            const version = parseInt(resp.headers.get('x-live-version') || '0', 10);
             const renderMs = parseInt(resp.headers.get('x-live-render-ms') || '0', 10);
             const chunk = resp.headers.get('x-live-chunk');
             try {
@@ -263,15 +250,30 @@ export default function BendLive({ mode, onModeChange, params, loopSeconds = 5, 
             }
             if (runRef.current !== run) return;
             seqRef.current = Math.max(seqRef.current, seq);
-            lastRenderMs = renderMs;
+            heardRef.current = Math.max(heardRef.current, version);
             if (curRef.current && curRef.current.chunk === chunk) swap(buffer, chunk);
             else append(buffer, chunk);
-            setStatus(st => ({
-                ...st, renderMs, count: st.count + 1, chunk, waiting: false,
-                ahead: aheadNow(), gaps: gapsRef.current,
-            }));
+            setWaiting(askedRef.current > heardRef.current);
+            setStatus(st => ({ ...st, renderMs, count: st.count + 1 }));
         }
     };
+
+    const firstKeyRef = useRef(paramsKey);
+
+    // While the first clip renders, say so when it is the model's weights
+    // that are being loaded (~20 s the first time, a blink after that).
+    const first = on && status.count === 0 && !status.error;
+    useEffect(() => {
+        if (!first) return undefined;
+        const t0 = Date.now();
+        const t = setInterval(() => {
+            api.get('/api/generation-progress')
+                .then(({ data }) => onLoading?.(data?.phase === 'loading' && Date.now() - t0 > 700))
+                .catch(() => {});
+        }, 300);
+        return () => { clearInterval(t); onLoading?.(false); };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [first]);
 
     // Switch on / off.
     useEffect(() => {
@@ -279,21 +281,24 @@ export default function BendLive({ mode, onModeChange, params, loopSeconds = 5, 
             runRef.current += 1;
             stopAudio();
             api.post('/api/bend/live/stop', {}).catch(() => {});
-            setStatus(st => ({ ...st, waiting: false, ahead: 0 }));
+            setWaiting(false);
             return undefined;
         }
         const run = ++runRef.current;
         seqRef.current = 0;
         stopAudio();
-        setStatus({ renderMs: null, count: 0, chunk: null, ahead: 0, gaps: 0, error: null, waiting: true });
+        setStatus({ renderMs: null, count: 0, error: null });
+        askedRef.current = heardRef.current = 0;
+        setWaiting(true);
         ctx();
-        const body = { ...paramsRef.current, loop: loopRef.current, chunk_sec: lengthSec };
-        api.post('/api/bend/live/start', body)
+        // The start carries the board as it is: nothing is left to send.
+        firstKeyRef.current = paramsKey;
+        send('start', paramsRef.current)
             .then(() => { if (runRef.current === run) pull(run); })
             .catch((err) => {
                 const msg = err?.response?.data?.error || 'Live could not start.';
                 onNotice?.('error', typeof msg === 'string' ? msg : 'Live could not start.');
-                onToggle?.(false);
+                onChange?.(false);
             });
         return () => { if (runRef.current === run) runRef.current += 1; };
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -326,52 +331,16 @@ export default function BendLive({ mode, onModeChange, params, loopSeconds = 5, 
     }, [on]);
 
     // Params / patch changed while live: debounced, latest wins.
-    const firstKeyRef = useRef(paramsKey);
     useEffect(() => {
         if (!on) { firstKeyRef.current = paramsKey; return undefined; }
         if (firstKeyRef.current === paramsKey) return undefined;
         const t = setTimeout(() => {
             firstKeyRef.current = paramsKey;
-            api.post('/api/bend/live/set', paramsRef.current).catch(() => {});
+            send('set', paramsRef.current).catch(() => {});
         }, 150);
         return () => clearTimeout(t);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [paramsKey, on]);
-
-    // Loop ↔ Stream while on: applies to the chunk playing now (a loop keeps
-    // its pass, then the stream carries on from it), and tells the backend.
-    const firstModeRef = useRef(mode);
-    useEffect(() => {
-        if (!on || firstModeRef.current === mode) { firstModeRef.current = mode; return; }
-        firstModeRef.current = mode;
-        const cur = curRef.current;
-        if (cur) {
-            try { cur.src.loop = loop; } catch { /* done */ }
-        }
-        api.post('/api/bend/live/set', { loop, chunk_sec: lengthSec }).catch(() => {});
-        // Loop picked after the chunk already ended (a gap): ask for the
-        // next one so there is something to loop.
-        const c = engineRef.current?.ctx;
-        if (loop && cur && c && c.currentTime > cur.startAt + cur.duration) {
-            api.post('/api/bend/live/advance', {}).catch(() => {});
-        }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [mode]);
-
-    // The length changed while on (the dur slider in Loop, the chunk slider
-    // in Stream): new material of that length.
-    const firstLenRef = useRef(lengthSec);
-    useEffect(() => {
-        if (!on || firstLenRef.current === lengthSec) { firstLenRef.current = lengthSec; return undefined; }
-        const t = setTimeout(() => {
-            firstLenRef.current = lengthSec;
-            api.post('/api/bend/live/set', { chunk_sec: lengthSec }).catch(() => {});
-        }, 250);
-        return () => clearTimeout(t);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [lengthSec, on]);
-
-    const chunkCommitted = (v) => writeStore({ chunkSec: v });
 
     const handleKnob = (key, value) => {
         setKnobs(prev => {
@@ -391,46 +360,46 @@ export default function BendLive({ mode, onModeChange, params, loopSeconds = 5, 
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    const line = !on ? ''
-        : status.error ? status.error
-            : status.count === 0 ? (status.waiting ? 'Rendering…' : '')
-                : loop
-                    ? `Looping · last render ${status.renderMs} ms · ${status.count} renders`
-                    : `Streaming · ${status.renderMs} ms per ${chunkSec} s chunk · ${status.ahead.toFixed(1)} s ahead${
-                        status.gaps ? ` · ${status.gaps} gap${status.gaps > 1 ? 's' : ''}` : ''}`;
+    const line = status.error || (!on ? ''
+        : status.count === 0 ? 'Rendering…'
+            : `Playing · last change took ${status.renderMs} ms`);
 
     const deep = theme.palette.bend?.dark || accent;
 
     return (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                <Tooltip title={TIPS.bend.live}>
-                    <ToggleButtonGroup
-                        size="small" exclusive value={mode} color="bend"
-                        onChange={(_, v) => { if (v) onModeChange?.(v); }}
-                        disabled={disabled}
-                    >
-                        <ToggleButton value="off" sx={{ px: 1.5 }}>Off</ToggleButton>
-                        <ToggleButton value="loop" sx={{ px: 1.5 }}>Loop</ToggleButton>
-                        <ToggleButton value="stream" sx={{ px: 1.5 }}>Stream</ToggleButton>
-                    </ToggleButtonGroup>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <Tooltip title={TIPS.bend.livePlay}>
+                    <span>
+                        <ToggleButton
+                            size="small" value="play" color="bend" selected={on} disabled={disabled}
+                            onChange={() => onChange?.(!on)}
+                            sx={{ px: 1.5, gap: 0.5 }}
+                        >
+                            {on ? <StopIcon size={14} /> : <PlayIcon size={14} />} {on ? 'Stop' : 'Play'}
+                        </ToggleButton>
+                    </span>
                 </Tooltip>
-                {on && (
-                    <LiveIcon size={16} style={{ color: accent, opacity: status.waiting ? 0.45 : 1 }} />
-                )}
+                <Tooltip title={TIPS.bend.liveNext}>
+                    <span>
+                        <Button size="small" variant="text" startIcon={<NextIcon size={14} />}
+                                disabled={disabled || !on || waiting}
+                                onClick={() => { setWaiting(true); send('advance', {}).catch(() => setWaiting(false)); }}>
+                            Next
+                        </Button>
+                    </span>
+                </Tooltip>
+                {on && <LiveIcon size={16} style={{ color: accent, opacity: waiting ? 0.35 : 1 }} />}
             </Box>
-            {mode === 'stream' && (
-                <Tooltip title={TIPS.bend.liveChunk}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                        <Typography variant="caption" color="textSecondary">chunk</Typography>
-                        <Slider size="small" value={chunkSec} min={1} max={12} step={0.5}
-                                onChange={(_, v) => setChunkSec(v)}
-                                onChangeCommitted={(_, v) => chunkCommitted(v)}
-                                sx={{ width: 110 }} />
-                        <Typography variant="caption">{chunkSec}s</Typography>
-                    </Box>
-                </Tooltip>
-            )}
+            <Tooltip title={TIPS.bend.liveLength}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                    <Typography variant="caption" color="textSecondary">length</Typography>
+                    <Slider size="small" value={length} min={1} max={12} step={0.5} disabled={disabled}
+                            onChange={(_, v) => onLengthChange?.(v)}
+                            sx={{ width: 110 }} />
+                    <Typography variant="caption">{length}s</Typography>
+                </Box>
+            </Tooltip>
 
             {/* The channel: the Performance strip's knobs and meter, so the
                 live sound is played, not just heard. */}
@@ -486,7 +455,7 @@ export default function BendLive({ mode, onModeChange, params, loopSeconds = 5, 
 
             {line && (
                 <Typography variant="caption"
-                            sx={{ color: status.error ? 'error.main' : (status.waiting ? 'text.disabled' : 'text.secondary') }}>
+                            sx={{ color: status.error ? 'error.main' : (waiting ? 'text.disabled' : 'text.secondary') }}>
                     {line}
                 </Typography>
             )}

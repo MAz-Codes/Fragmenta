@@ -22,9 +22,11 @@ The player either loops the current chunk or flows on:
   loop off  every request for a chunk advances: the sound evolves instead
             of repeating. Changes land in the next chunk.
 
-Nothing here writes a fragment, signs anything or appends to the Bending
-Log: this is a listening surface. One worker thread, one render at a time,
-behind the generator's own lock, so a normal generation simply queues.
+Playing writes no fragment, signs nothing and appends nothing to the Bending
+Log: it is a listening surface. `capture()` (the Keep button) is the one way
+out: it renders the current chunk once bent and once clean and hands both to
+the caller to save. One worker thread, one render at a time, behind the
+generator's own lock, so a normal generation simply queues.
 """
 from __future__ import annotations
 
@@ -129,7 +131,8 @@ class LiveBend:
         with self._cv:
             self._thread = None
             self._chunk = None
-            self._reset_chain_locked()
+            # The chain stays where it was: what was just heard can still be
+            # kept after Stop. The next start() begins a new one.
         return self.status()
 
     def update(self, partial: Dict[str, Any]) -> Dict[str, Any]:
@@ -139,7 +142,10 @@ class LiveBend:
         with self._cv:
             changed = {k for k, v in partial.items() if self._params.get(k) != v}
             self._params.update(partial)
-            self._version += 1
+            if changed - {"loop"}:
+                # Only a change that leads to a render moves the version on:
+                # the player waits for the chunk that carries it.
+                self._version += 1
             if changed & set(_RESET_KEYS):
                 self._reset_chain_locked()
                 self._dirty = True
@@ -152,8 +158,23 @@ class LiveBend:
         """Next: continue once into the following chunk."""
         with self._cv:
             self._advance = True
+            self._version += 1
             self._cv.notify_all()
         return self.status()
+
+    def capture(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        """The clip as it is heard with `params`, rendered once bent and once
+        clean (audio [C, N] at 44.1 kHz). Continues from the same place as the
+        chunk being played when `params` are for the same material; otherwise,
+        and before anything was played, it is that material's first chunk."""
+        with self._lock:
+            index, context, held = 0, None, None
+            if all(self._params.get(k) == params.get(k) for k in _RESET_KEYS):
+                index, context, held = self._index, self._context, self._held
+        bent, _, _, report = self._render_emit(
+            params, index, context, held, params.get("bend_patch") or None)
+        clean, _, _, _ = self._render_emit(params, index, context, None, None)
+        return {"bent": bent, "clean": clean, "index": index, "warnings": report or []}
 
     def status(self) -> Dict[str, Any]:
         with self._lock:
@@ -266,7 +287,8 @@ class LiveBend:
         # request only waits for a re-render or Next.
         return self._want and not self._params.get("loop", True) and self._next_context is not None
 
-    def _common_kwargs(self, params: Dict[str, Any]) -> Dict[str, Any]:
+    @staticmethod
+    def _common_kwargs(params: Dict[str, Any], index: int) -> Dict[str, Any]:
         kw = dict(
             model_id=params["model_id"],
             batch_size=1,
@@ -276,46 +298,57 @@ class LiveBend:
             kw["steps"] = int(params["steps"])
         # Every chunk gets its own noise, otherwise the continuation repeats
         # itself; the seed still makes the whole chain reproducible.
-        kw["seed"] = (int(params.get("seed") or 0) + self._index * 7919) & 0x7fffffff
+        kw["seed"] = (int(params.get("seed") or 0) + index * 7919) & 0x7fffffff
         return kw
+
+    def _render_emit(self, params: Dict[str, Any], index: int,
+                     context: Optional[np.ndarray], held: Optional[np.ndarray],
+                     patch: Optional[Dict[str, Any]]):
+        """Render chunk `index` from `context` with `patch` (None = clean).
+        Returns (audio to emit, the whole render, where the chunk ends in it,
+        warnings)."""
+        chunk = float(params.get("chunk_sec") or DEFAULT_CHUNK_SEC)
+        ctx_sec = float(params.get("context_sec") or DEFAULT_CONTEXT_SEC)
+        past = float(params.get("past_sec") or DEFAULT_PAST_SEC)
+        sr = SAMPLE_RATE
+        n_chunk, n_ctx, n_xf = int(chunk * sr), int(ctx_sec * sr), int(XFADE_SEC * sr)
+        prompt = params.get("prompt") or ""
+        kw = self._common_kwargs(params, index)
+
+        if context is None:
+            audio, report = self._gen.generate_array(
+                prompt, duration=chunk + XFADE_SEC + past, bend_patch=patch, **kw)
+            start = 0
+        else:
+            duration = ctx_sec + chunk + past
+            audio, report = self._gen.generate_array(
+                prompt, duration=duration, bend_patch=patch,
+                inpaint_audio_data=(sr, context),
+                inpaint_starts=[ctx_sec], inpaint_ends=[duration - 0.01],
+                extend_render_past=False, **kw)
+            start = n_ctx
+
+        if held is None:
+            # Nothing to crossfade onto (the chain's first chunk).
+            emit = audio[..., start:start + n_chunk]
+            # The first chunk hands the next one its last XFADE from past its
+            # end; later ones overlap by it already.
+            end = start + n_chunk + (n_xf if context is None else 0)
+        else:
+            new = audio[..., start - n_xf:start + n_chunk]
+            head = _xfade(held, new[..., :n_xf])
+            emit = np.concatenate([head, new[..., n_xf:n_chunk]], axis=-1)
+            end = start + n_chunk
+        return np.ascontiguousarray(emit, dtype=np.float32), audio, end, report
 
     def _render_chunk(self, params: Dict[str, Any]):
         """Render the current chunk with the bend. Returns (audio to emit,
         warnings, (context, held) for the following chunk)."""
-        chunk = float(params.get("chunk_sec") or DEFAULT_CHUNK_SEC)
-        context = float(params.get("context_sec") or DEFAULT_CONTEXT_SEC)
-        past = float(params.get("past_sec") or DEFAULT_PAST_SEC)
-        sr = SAMPLE_RATE
-        n_chunk, n_ctx, n_xf = int(chunk * sr), int(context * sr), int(XFADE_SEC * sr)
+        n_ctx = int(float(params.get("context_sec") or DEFAULT_CONTEXT_SEC) * SAMPLE_RATE)
+        n_xf = int(XFADE_SEC * SAMPLE_RATE)
         patch = params.get("bend_patch") or None
-        prompt = params.get("prompt") or ""
-        kw = self._common_kwargs(params)
-
-        def render(bend):
-            if self._context is None:
-                audio, report = self._gen.generate_array(
-                    prompt, duration=chunk + XFADE_SEC + past, bend_patch=bend, **kw)
-                start = 0
-            else:
-                duration = context + chunk + past
-                audio, report = self._gen.generate_array(
-                    prompt, duration=duration, bend_patch=bend,
-                    inpaint_audio_data=(sr, self._context),
-                    inpaint_starts=[context], inpaint_ends=[duration - 0.01],
-                    extend_render_past=False, **kw)
-                start = n_ctx
-            return audio, report, start
-
-        bent, report, start = render(patch)
-        if self._held is None:
-            # First chunk of the chain: nothing to crossfade onto.
-            emit = bent[..., start:start + n_chunk]
-            end = start + n_chunk + n_xf
-        else:
-            new = bent[..., start - n_xf:start + n_chunk]
-            head = _xfade(self._held, new[..., :n_xf])
-            emit = np.concatenate([head, new[..., n_xf:n_chunk]], axis=-1)
-            end = start + n_chunk
+        emit, bent, end, report = self._render_emit(
+            params, self._index, self._context, self._held, patch)
         # The held tail: the XFADE seconds right after what is emitted, from
         # the render that is heard. The next chunk's head crossfades onto it.
         held = bent[..., end - n_xf:end]
@@ -329,7 +362,8 @@ class LiveBend:
         # same chunk only refreshes the held tail.
         if self._next_context is None:
             if patch:
-                clean, _r, _s = render(None)
+                _e, clean, _n, _r = self._render_emit(
+                    params, self._index, self._context, self._held, None)
             else:
                 clean = bent
             ctx = clean[..., max(0, end - n_ctx):end]
@@ -338,4 +372,4 @@ class LiveBend:
             nxt = (np.ascontiguousarray(ctx, dtype=np.float32), held)
         else:
             nxt = (self._next_context, held)
-        return np.ascontiguousarray(emit, dtype=np.float32), report, nxt
+        return emit, report, nxt

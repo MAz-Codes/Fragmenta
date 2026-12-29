@@ -10,11 +10,11 @@ import {
 /**
  * ProbeBoard — the model as a circuit board of unlabelled contacts.
  *
- * Touch a pad and the fragment renders through it; shift-click latches a pad
- * so touches combine; drag between two DiT pads to solder a jumper wire,
- * which stays in the circuit for every render until it is disconnected:
- * alt-click (option-click on a Mac) it, or its chip's × — holding
- * alt/option turns the hovered wire red first.
+ * Press a pad to switch it on, press it again to switch it off: whatever is
+ * on is in the sound. Drag between two DiT pads to solder a jumper wire,
+ * which stays in the circuit until it is disconnected: alt-click
+ * (option-click on a Mac) it, or its chip's × — holding alt/option turns the
+ * hovered wire red first.
  * Each wire keeps its own colour while connected, matched by its chip. A DiT column's rows are the block itself (top), its feed-forward
  * (middle) and its attention (bottom): touching the lower two bends their
  * weights, wiring them taps or feeds their signal. What a pad does is a property of the
@@ -25,7 +25,7 @@ import {
  * Columns run in signal order, so position still carries the path; DiT
  * columns hold a signal pad on top and two weight pads below. Only DiT
  * contacts take wires, so only they are drawn as solder holes; every other
- * contact is a push-button (press, or shift-press to latch).
+ * contact is a push-button.
  */
 
 const PAD = 20;
@@ -296,11 +296,11 @@ export default function ProbeBoard({
     const holdKey = (e) => e.shiftKey || e.metaKey || e.ctrlKey;
     const cutting = altDown && hover && wires.includes(hover) ? hover : null;
     // How to use what's under the pointer, when there's nothing else to say.
-    const affordance = (id) => (parseJumperId(id) ? 'click to hear · alt/option-click to disconnect'
-        : stageOf[id] === 'dit' ? 'press to hear · shift-press to hold · drag to another hole to wire'
-            : stageOf[id] ? 'press to hear · shift-press to hold' : null);
+    const affordance = (id) => (parseJumperId(id) ? 'alt/option-click to disconnect'
+        : !stageOf[id] ? null
+            : `press to switch ${heldSet.has(id) ? 'off' : 'on'}${stageOf[id] === 'dit' ? ' · drag to another hole to wire' : ''}`);
     const chordNote = (id) => (isChordId(id)
-        ? `chord of ${findPads(id, names?.[id]).length} · press to hear · shift-press to add to what is held` : null);
+        ? `chord of ${findPads(id, names?.[id]).length} · press for this alone · shift-press to add it to what is on` : null);
     const readout = cutting
         ? 'Click to disconnect this wire.'
         : hover
@@ -592,7 +592,7 @@ export default function ProbeBoard({
                 <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 0.5, alignItems: 'center' }}>
                     <Typography variant="caption" color="textSecondary" sx={{ mr: 0.5 }}>Wires</Typography>
                     {/* Every connected wire is live, so the chips have no held
-                        state: click re-plays the board, × disconnects. */}
+                        state: click plays the board, × disconnects. */}
                     {wires.map((id, i) => {
                         const c = wireColorOf(id);
                         return (

@@ -34,11 +34,13 @@ import {
 /**
  * Bend — network bending & model bending as an instrument.
  *
- * Two views of one engine. The Probe board is the default and the naive
- * companion: the model as an unlabelled board of contacts — touch, hear,
- * name what you found (ProbeBoard). The Rack is the case opened: signal
- * path + module rack with every target, operator and parameter, presets,
- * Chance. Break (training-time model bending — BreakPanel) stays out of
+ * The Probe board is the page: the model as an unlabelled board of contacts —
+ * touch, hear, name what you found (ProbeBoard). What is connected and
+ * switched on is what plays, and every change is heard in the playing clip
+ * (BendLive); Keep saves that clip with a clean twin for A/B.
+ * The Rack is the case opened: signal path + module rack with every target,
+ * operator and parameter, presets, Chance. It is hidden for now (SHOW_RACK).
+ * Break (training-time model bending — BreakPanel) stays out of
  * sight unless `localStorage['fragmenta.bend.advanced'] = '1'` (reload
  * after setting it). Performance channels generate through saved presets
  * either way. Grounded in Ghazala's anti-theory (via
@@ -52,6 +54,9 @@ import {
  */
 
 const STORE_KEY = 'fragmenta.bend.v1';
+// The Rack (and with it the Board/Rack switch, Open in rack and the bend
+// presets it saves) is hidden while the board is the focus. true brings it back.
+const SHOW_RACK = false;
 // The models the board can bend (see the comment at downloadedModels).
 const BEND_MODELS = [BEND_MODEL];
 // Break is hidden unless this flag is set; see the header comment.
@@ -121,10 +126,10 @@ export default function BendPanel({ models, active = true, isDocker = false }) {
     const [logAll, setLogAll] = useState(!!stored.logAll);
 
     // Probe board, wired like a real one: a soldered wire is in the circuit
-    // for every render until it is disconnected; contacts are momentary
-    // (press) or latched (shift-press → `held`). Every contact always does
-    // the same thing.
-    const [view, setView] = useState(stored.view || 'probe');
+    // until it is disconnected; a contact is on (`held`) or off, and a press
+    // switches it. Every contact always does the same thing.
+    const [storedView, setView] = useState(stored.view || 'probe');
+    const view = SHOW_RACK ? storedView : 'probe';
     // Wires that join points already joined (block n → block n+1) change
     // nothing; older sessions could hold them, so they are dropped on load.
     const [wires, setWires] = useState(() => Array.from(new Set([
@@ -133,20 +138,23 @@ export default function BendPanel({ models, active = true, isDocker = false }) {
         const j = parseJumperId(id);
         return j && !isNoopWire(j.from, j.fromPart, j.to, j.toPart);
     }));
-    // Only contacts latch; a wire is either connected (live) or not.
     const [held, setHeld] = useState(() => (stored.held || []).filter(id => !id.startsWith('j.')));
     const [wet, setWet] = useState(stored.wet ?? 0.8);
     const [probeSeed, setProbeSeed] = useState(stored.probeSeed ?? randomSeed32());
-    // Off: every touch passes the same input (comparable, one clean render).
-    // On: each touch draws fresh noise — the same contact never sounds twice.
+    // Off: every touch bends the same material (comparable).
+    // On: each touch brings new material too.
     const [freshInput, setFreshInput] = useState(!!stored.freshInput);
-    const [probeDuration, setProbeDuration] = useState(stored.probeDuration || 5);
+    // The clip's length, in the player and in what Keep saves.
+    const [clipLength, setClipLength] = useState(() => {
+        if (stored.clipLength) return stored.clipLength;
+        try { return JSON.parse(window.localStorage.getItem('fragmenta.bend.live.v1') || '{}').chunkSec || 4; } catch { return 4; }
+    });
     const [showWiring, setShowWiring] = useState(!!stored.showWiring);
     // Adapters loaded under the bend (both views): [{path, strength, bypassed}].
     const [loraStack, setLoraStack] = useState(stored.loraStack || []);
     const [boardNames, setBoardNames] = useState({});
     const [lastTouched, setLastTouched] = useState(null);
-    // The last bent take, for Keep / Open in rack.
+    // The last bent take, for Open in rack.
     const [lastTake, setLastTake] = useState(null);
     const [findName, setFindName] = useState('');
     const [autoPlay, setAutoPlay] = useState(null);
@@ -158,12 +166,10 @@ export default function BendPanel({ models, active = true, isDocker = false }) {
     // blink when the model is warm, but ~20 s when its weights load (first
     // render, model switch, new LoRAs) — only that long wait is shown.
     const [loadingWeights, setLoadingWeights] = useState(false);
-    // Live: a mode, never the default — while it is on, touches and module
-    // edits feed the live render instead of making takes; off, everything
-    // plays as before.
-    const [live, setLive] = useState('off');          // 'off' | 'loop' | 'stream'
-    const liveRef = useRef(false);
-    liveRef.current = live !== 'off';
+    // The player is running: what is on the board loops, and every change to
+    // it is heard in the loop.
+    const [playing, setPlaying] = useState(false);
+    const [liveLoading, setLiveLoading] = useState(false);
     // The seed the live chain runs on: frozen when Live is switched on in
     // random-seed mode, so the material only changes when asked.
     const [liveSeed, setLiveSeed] = useState(0);
@@ -220,12 +226,12 @@ export default function BendPanel({ models, active = true, isDocker = false }) {
         try {
             window.localStorage.setItem(STORE_KEY, JSON.stringify({
                 mode, modelId, modules, prompt, duration, steps, seed, randomSeed,
-                view, held, wires, wet, probeSeed, freshInput, probeDuration, showWiring, loraStack,
+                view, held, wires, wet, probeSeed, freshInput, clipLength, showWiring, loraStack,
                 logAll,
             }));
         } catch { /* ignore */ }
     }, [mode, modelId, modules, prompt, duration, steps, seed, randomSeed,
-        view, held, wires, wet, probeSeed, freshInput, probeDuration, showWiring, loraStack, logAll]);
+        view, held, wires, wet, probeSeed, freshInput, clipLength, showWiring, loraStack, logAll]);
 
     // The user's names for this model's contacts.
     useEffect(() => {
@@ -443,22 +449,9 @@ export default function BendPanel({ models, active = true, isDocker = false }) {
     // --- Probe board -----------------------------------------------------------
     const columns = useMemo(() => boardColumns(registry), [registry]);
     const allWires = wires;
-    // What a render passes through: every connected wire, every latched
-    // contact, and whatever is being pressed right now.
-    const circuit = (extra = [], { wiresNow = wires, heldNow = held } = {}) =>
-        Array.from(new Set([...wiresNow, ...heldNow, ...extra]));
-
-    const probeBody = (seed = probeSeed) => {
-        const body = {
-            model_id: modelId,
-            prompt: prompt.trim() || DEFAULT_PROBE_PROMPT,
-            duration: Number(probeDuration),
-            seed,
-            batch_size: 1,
-        };
-        if (steps && modelId.endsWith('-base')) body.steps = Number(steps);
-        return withLoras(body);
-    };
+    // What the sound passes through: every connected wire and every contact
+    // that is on.
+    const circuit = useMemo(() => Array.from(new Set([...wires, ...held])), [wires, held]);
 
     // After a bent take, render the unbent model once per (model,
     // prompt, seed, duration), so A/B is always there without asking.
@@ -466,77 +459,60 @@ export default function BendPanel({ models, active = true, isDocker = false }) {
         if (take && cleanKeyRef.current !== take.key) await generate(false, { body: take.body });
     };
 
-    // `fresh`: a touch (not a dry/wet re-listen) with "new input each touch" on.
-    const probe = async (padIds, touchedId, at = wet, { fresh = freshInput } = {}) => {
-        if (busy || !registry || !modelId) return;
-        if (liveRef.current) {
-            // Live: the circuit changed; the live render picks it up. With
-            // "Random seed" on, a touch still turns the material over.
-            setLastTouched(touchedId);
-            if (fresh) setProbeSeed(randomSeed32());
-            return;
-        }
-        const mods = probeModules(padIds, columns, registry, at);
-        if (!mods.length) return;
-        setLastTouched(touchedId);
-        let seed = probeSeed;
-        if (fresh) {
-            seed = randomSeed32();
-            setProbeSeed(seed);
-        }
-        const take = await generate(true, {
-            modules: mods, body: probeBody(seed), padId: touchedId, autoPlay: true,
-            probe: { pads: padIds, wet: at, ...(touchedId ? { touched: touchedId } : {}) },
-        });
-        await ensureClean(take);
+    // The circuit changed: the player picks it up from `liveParams`, and
+    // starts if it wasn't running, so a touch is always heard. With "Random
+    // seed" on, a touch turns the material over as well.
+    const touched = (id) => {
+        setLastTouched(id);
+        if (freshInput) setProbeSeed(randomSeed32());
+        if (modelId && registry) setPlaying(true);
     };
 
-    const touchPad = (id, { hold: holdKey = false } = {}) => {
+    const touchPad = (id, { hold = false } = {}) => {
         if (busy) return;
-        // Live: a touch latches the contact (press again to release), since
-        // the circuit on the board is what the live render plays. A touch
-        // that is only heard once has nothing to latch onto.
-        const hold = holdKey || liveRef.current;
         if (isChordId(id)) {
             // A chord find: its wires are soldered back on and its contacts
-            // held (added to what is held when the hold key is down, else
-            // in place of it), then the circuit plays.
+            // switched on — in place of the ones that are on, or added to
+            // them with the hold key down. When all of it is on already, the
+            // press takes it off again.
             const pads = boardNames[id]?.pads || [];
             if (!pads.length) return;
-            const wiresNow = Array.from(new Set([...wires, ...pads.filter(isWireId)]));
+            const chordWires = pads.filter(isWireId);
             const chordHeld = pads.filter(p => !isWireId(p));
-            const heldNow = hold ? Array.from(new Set([...held, ...chordHeld])) : chordHeld;
-            setWires(wiresNow);
-            setHeld(heldNow);
-            probe(circuit([], { wiresNow, heldNow }), id);
+            if (chordWires.every(p => wires.includes(p)) && chordHeld.every(p => held.includes(p))) {
+                setWires(w => w.filter(p => !pads.includes(p)));
+                setHeld(h => h.filter(p => !pads.includes(p)));
+                setLastTouched(null);
+                return;
+            }
+            setWires(w => Array.from(new Set([...w, ...chordWires])));
+            setHeld(h => (hold ? Array.from(new Set([...h, ...chordHeld])) : chordHeld));
+            touched(id);
             return;
         }
         if (isWireId(id)) {
-            // A wire is already live: clicking it plays the board again (and
-            // makes it the find Keep will name). A named wire picked from the
-            // finds is soldered back on first.
-            const wiresNow = wires.includes(id) ? wires : [...wires, id];
-            setWires(wiresNow);
-            probe(circuit([], { wiresNow }), id);
+            // A connected wire is already in the sound: clicking it only
+            // plays the board. A named wire picked from the finds is
+            // soldered back on first.
+            setWires(w => (w.includes(id) ? w : [...w, id]));
+            touched(id);
             return;
         }
-        if (hold) {
-            const heldNow = held.includes(id) ? held.filter(x => x !== id) : [...held, id];
-            setHeld(heldNow);
-            const pads = circuit([], { heldNow });
-            if (pads.length) probe(pads, heldNow.includes(id) ? id : null);
-            else setLastTouched(null);
+        if (held.includes(id)) {
+            // Switching off changes the sound if it plays; it never starts it.
+            setHeld(h => h.filter(x => x !== id));
+            setLastTouched(null);
             return;
         }
-        probe(circuit([id]), id);
+        setHeld(h => [...h, id]);
+        touched(id);
     };
 
     const solderWire = (from, fromPart, to, toPart) => {
         if (busy) return;
         const id = jumperPadId(from, to, fromPart, toPart);
-        const wiresNow = wires.includes(id) ? wires : [...wires, id];
-        setWires(wiresNow);
-        probe(circuit([], { wiresNow }), id);
+        setWires(w => (w.includes(id) ? w : [...w, id]));
+        touched(id);
     };
 
     const disconnectWire = (id) => {
@@ -559,24 +535,46 @@ export default function BendPanel({ models, active = true, isDocker = false }) {
         saveBoardNames(next);
     };
 
-    // Keep names what was heard: the one contact or wire, or — when more
-    // than one was in the circuit — the chord of all of them, with a
-    // fingerprint of what the circuit did so a later change shows.
-    const keepFind = () => {
+    // Keep saves the clip as it plays — this circuit, seed, prompt and length —
+    // as a file with its clean twin, logs it under the name, and names the
+    // circuit on the board: the one contact or wire, or — when more than one
+    // is in it — the chord of all of them, with a fingerprint of what the
+    // circuit did so a later change shows.
+    const keepFind = async () => {
         const name = findName.trim();
-        if (!name || !lastTake) return;
-        if (lastTake.logId) {
-            api.patch(`/api/bend/log/${encodeURIComponent(lastTake.logId)}`, { note: name })
-                .then(refreshLog).catch(() => {});
-        }
-        const pads = lastTake.pads?.length ? lastTake.pads : (lastTake.padId ? [lastTake.padId] : []);
-        if (pads.length && lastTake.modelId === modelId) {
-            const id = pads.length === 1 ? pads[0] : chordId(pads);
-            const find = { name, does: circuitFingerprint(pads, columns, registry) };
-            if (pads.length > 1) find.pads = pads;
+        if (!name || busy || !circuit.length || !liveParams?.bend_patch) return;
+        setBusy('keep');
+        try {
+            const { data } = await api.post('/api/bend/live/keep',
+                { ...liveParams, chunk_sec: clipLength, name });
+            const body = {
+                model_id: liveParams.model_id, prompt: liveParams.prompt,
+                duration: clipLength, seed: liveParams.seed,
+            };
+            const [bent, clean] = await Promise.all([data.bent, data.clean].map(async (filename) => {
+                const r = await fetch(`/api/fragments/${encodeURIComponent(filename)}`, { cache: 'no-store' });
+                if (!r.ok) throw new Error(`Could not read ${filename}.`);
+                const blob = await r.blob();
+                return {
+                    url: URL.createObjectURL(blob), blob, seed: body.seed, filename, body,
+                    key: JSON.stringify(body),
+                };
+            }));
+            [bentAudio, cleanAudio].forEach((t) => { if (t?.url?.startsWith('blob:')) URL.revokeObjectURL(t.url); });
+            setBentAudio({ ...bent, title: name });
+            setCleanAudio(clean);
+            const id = circuit.length === 1 ? circuit[0] : chordId(circuit);
+            const find = { name, does: circuitFingerprint(circuit, columns, registry) };
+            if (circuit.length > 1) find.pads = circuit;
             saveBoardNames({ ...boardNames, [id]: find });
+            setFindName('');
+            if (data.warnings?.length) notify('warning', data.warnings);
+            refreshLog();
+        } catch (err) {
+            notify('error', errorText(err, `Could not keep it: ${err.message}`));
+        } finally {
+            setBusy(false);
         }
-        setFindName('');
     };
 
     const openInRack = () => {
@@ -640,24 +638,23 @@ export default function BendPanel({ models, active = true, isDocker = false }) {
         const offered = otherModel && downloadedModels.some(m => m.name === otherModel);
         const origin = entry.patch?.probe;
         if (origin && Array.isArray(origin.pads) && origin.pads.length) {
-            // Found on the board: the same contacts go back under the same
-            // finger — held ones held, the pressed one pressed — with the
-            // same input, and it plays again.
-            const touched = origin.touched && origin.pads.includes(origin.touched) ? origin.touched : null;
+            // Found on the board: the same contacts and wires go back on,
+            // with the same input, and it plays again.
+            const lastPad = origin.touched && origin.pads.includes(origin.touched) ? origin.touched : null;
             const wiresNow = origin.pads.filter(isWireId);
-            const heldNow = origin.pads.filter(id => !isWireId(id) && id !== touched);
+            const heldNow = origin.pads.filter(id => !isWireId(id));
             const wetNow = typeof origin.wet === 'number' ? origin.wet : wet;
             setView('probe');
             setWires(wiresNow);
             setHeld(heldNow);
             setWet(wetNow);
             if (entry.prompt) setPrompt(entry.prompt);
-            if (entry.duration) setProbeDuration(entry.duration);
+            if (entry.live?.chunk_sec) setClipLength(entry.live.chunk_sec);
             setSteps(entry.steps || null);
             setProbeSeed(entry.seed);
             // Hearing it again needs that exact input.
             setFreshInput(false);
-            setLastTouched(touched);
+            setLastTouched(lastPad);
             setMode('bend');
             if (otherModel) {
                 // Another model: its contacts are the same places on the
@@ -670,21 +667,43 @@ export default function BendPanel({ models, active = true, isDocker = false }) {
                       + `Its contacts are back on the board; touch them to hear what they do on ${modelId}.`);
                 return;
             }
+            // Kept from the player: the player gives that same clip again.
+            if (entry.live) { setPlaying(true); return; }
+            // Older rows were made as takes: the same take is rendered again.
             const mods = probeModules(origin.pads, columns, registry, wetNow);
             if (!mods.length) return;
+            setPlaying(false);
             const body = {
                 model_id: modelId,
                 prompt: entry.prompt || prompt.trim() || DEFAULT_PROBE_PROMPT,
-                duration: Number(entry.duration || probeDuration),
+                duration: Number(entry.duration || 5),
                 seed: entry.seed,
                 batch_size: 1,
             };
             if (entry.steps && modelId.endsWith('-base')) body.steps = Number(entry.steps);
             if (loras.length) body.loras = loras.map(l => ({ path: l.path, strength: l.strength }));
             generate(true, {
-                modules: mods, body, padId: touched, autoPlay: true,
-                probe: { pads: origin.pads, wet: wetNow, ...(touched ? { touched } : {}) },
+                modules: mods, body, padId: lastPad, autoPlay: true,
+                probe: { pads: origin.pads, wet: wetNow, ...(lastPad ? { touched: lastPad } : {}) },
             }).then(ensureClean);
+            return;
+        }
+        if (!SHOW_RACK) {
+            // Made in the Rack or by a Performance channel: there is nothing
+            // to put on the board, so the take itself is rendered again.
+            const mods = (entry.patch?.modules || []).filter(m => m.enabled !== false);
+            if (!mods.length) return;
+            if (!modelId || otherModel) {
+                notify('warning', `This was made on ${entry.model_id}, which the board doesn't offer.`);
+                return;
+            }
+            setPlaying(false);
+            const body = {
+                model_id: modelId, prompt: entry.prompt || DEFAULT_PROBE_PROMPT,
+                duration: Number(entry.duration || 5), seed: entry.seed, batch_size: 1,
+            };
+            if (loras.length) body.loras = loras.map(l => ({ path: l.path, strength: l.strength }));
+            generate(true, { modules: mods, body, autoPlay: true, source: 'rack' }).then(ensureClean);
             return;
         }
         setModules((entry.patch?.modules || []).map(m => ({ ...m, id: nextId() })));
@@ -719,29 +738,30 @@ export default function BendPanel({ models, active = true, isDocker = false }) {
         if (!modelId) return null;
         let mods;
         if (view === 'probe') {
-            const pads = circuit();
-            mods = pads.length && registry ? probeModules(pads, columns, registry, wet) : [];
+            mods = circuit.length && registry ? probeModules(circuit, columns, registry, wet) : [];
         } else {
             mods = modules.filter(m => m.enabled !== false);
         }
         const runSeed = view === 'probe' ? probeSeed : liveSeed;
+        const patch = mods.length ? buildPatch(mods, modelId, runSeed) : null;
+        if (patch && view === 'probe') patch.probe = { pads: circuit, wet };
         const body = withLoras({
             model_id: modelId,
             prompt: view === 'probe' ? (prompt.trim() || DEFAULT_PROBE_PROMPT) : prompt.trim(),
             seed: runSeed,
-            bend_patch: mods.length ? buildPatch(mods, modelId, runSeed) : null,
+            bend_patch: patch,
         });
         if (steps && modelId.endsWith('-base')) body.steps = Number(steps);
         return body;
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [modelId, view, wires, held, wet, registry, columns, modules, prompt,
+    }, [modelId, view, circuit, wet, registry, columns, modules, prompt,
         probeSeed, liveSeed, steps, loraStack]);
 
-    const setLiveMode = (next) => {
-        if (next !== 'off' && live === 'off') {
+    const setPlayer = (next) => {
+        if (next && !playing) {
             setLiveSeed(randomSeed ? randomSeed32() : (parseInt(seed, 10) || 0));
         }
-        setLive(next);
+        setPlaying(next);
     };
 
     // The rail: what goes in (instrument, prompt) and what came out (takes).
@@ -784,38 +804,27 @@ export default function BendPanel({ models, active = true, isDocker = false }) {
 
             <RailSection title="Playback">
                 <BendLive
-                    mode={live}
-                    onModeChange={setLiveMode}
+                    on={playing}
+                    onChange={setPlayer}
                     params={liveParams}
-                    loopSeconds={view === 'probe' ? probeDuration : duration}
+                    length={clipLength}
+                    onLengthChange={setClipLength}
+                    onLoading={setLiveLoading}
                     disabled={!modelId || !!busy}
                     onNotice={notify}
                     accent={accent}
                 />
             </RailSection>
 
-            {(bentAudio || cleanAudio) && (
+            {(view === 'probe' || bentAudio || cleanAudio) && (
                 <RailSection title="Takes">
-                    <BendTakes
-                        compact
-                        isDocker={isDocker}
-                        onMessage={setStatusMsg}
-                        autoPlay={autoPlay}
-                        takes={[
-                            bentAudio && {
-                                ...bentAudio, key: 'bent', title: 'Bent',
-                                color: accent, titleColor: accent,
-                            },
-                            cleanAudio && { ...cleanAudio, key: 'clean', title: 'Clean' },
-                        ].filter(Boolean)}
-                    />
                     {/* the find: name it, or open the case */}
-                    {view === 'probe' && lastTake?.source === 'probe' && bentAudio && (
+                    {view === 'probe' && (
                         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
                             <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
                                 <TextField
                                     size="small" value={findName} sx={{ flex: 1, minWidth: 0 }}
-                                    placeholder="Name what you heard…"
+                                    placeholder="Name what you hear…"
                                     inputProps={{ maxLength: 60 }}
                                     onChange={(e) => setFindName(e.target.value)}
                                     onKeyDown={(e) => { if (e.key === 'Enter') keepFind(); }}
@@ -824,22 +833,37 @@ export default function BendPanel({ models, active = true, isDocker = false }) {
                                     <span>
                                         <Button size="small" variant="contained" color="bend"
                                                 startIcon={<KeepIcon size={14} />}
-                                                disabled={!findName.trim()} onClick={keepFind}>
+                                                disabled={!findName.trim() || !!busy || !liveParams?.bend_patch} onClick={keepFind}>
                                             Keep
                                         </Button>
                                     </span>
                                 </Tooltip>
                             </Box>
-                            <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+                            {SHOW_RACK && lastTake && <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
                                 <Tooltip title={TIPS.bend.openInRack}>
                                     <Button size="small" variant="text" startIcon={<RackIcon size={14} />}
                                             disabled={!!busy} onClick={openInRack}>
                                         Open in rack
                                     </Button>
                                 </Tooltip>
-                            </Box>
+                            </Box>}
                         </Box>
                     )}
+                    {(bentAudio || cleanAudio) && <BendTakes
+                        compact
+                        isDocker={isDocker}
+                        onMessage={setStatusMsg}
+                        autoPlay={autoPlay}
+                        silent={playing}
+                        onPlay={() => setPlaying(false)}
+                        takes={[
+                            bentAudio && {
+                                ...bentAudio, key: 'bent', title: bentAudio.title || 'Bent',
+                                color: accent, titleColor: accent,
+                            },
+                            cleanAudio && { ...cleanAudio, key: 'clean', title: 'Clean' },
+                        ].filter(Boolean)}
+                    />}
                 </RailSection>
             )}
         </Box>
@@ -877,7 +901,7 @@ export default function BendPanel({ models, active = true, isDocker = false }) {
             ) : (
             <>
                 {/* toolbar: the view, and the Rack's tools */}
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 1 }}>
+                {SHOW_RACK && <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 1 }}>
                     <ToggleButtonGroup
                         size="small" exclusive value={view}
                         onChange={(_, v) => v && setView(v)}
@@ -936,7 +960,7 @@ export default function BendPanel({ models, active = true, isDocker = false }) {
                         </Button>
                     </Tooltip>
                     </>)}
-                </Box>
+                </Box>}
 
                 {view === 'probe' ? (
                 <>
@@ -946,21 +970,7 @@ export default function BendPanel({ models, active = true, isDocker = false }) {
                                 <Typography variant="caption" color="textSecondary">dry/wet</Typography>
                                 <Slider size="small" value={wet} min={0.05} max={1} step={0.05}
                                         color="bend" sx={{ width: 110, color: 'bend.main' }}
-                                        onChange={(_, v) => setWet(v)}
-                                        onChangeCommitted={(_, v) => {
-                                            const pads = circuit();
-                                            // A re-listen at the new mix: same input.
-                                            if (pads.length && !busy) probe(pads, null, v, { fresh: false });
-                                        }} />
-                            </Box>
-                        </Tooltip>
-                        <Tooltip title={TIPS.bend.duration}>
-                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 150 }}>
-                                <Typography variant="caption" color="textSecondary">dur</Typography>
-                                <Slider size="small" value={probeDuration} min={2} max={15} step={1}
-                                        onChange={(_, v) => setProbeDuration(v)} valueLabelDisplay="auto"
-                                        sx={{ width: 80 }} />
-                                <Typography variant="caption">{probeDuration}s</Typography>
+                                        disabled={!!busy} onChange={(_, v) => setWet(v)} />
                             </Box>
                         </Tooltip>
                         <Box sx={{ flex: 1 }} />
@@ -990,7 +1000,7 @@ export default function BendPanel({ models, active = true, isDocker = false }) {
                                 </Button>
                             </span>
                         </Tooltip>
-                        {busy && (
+                        {busy && busy !== 'keep' && (
                             <Button size="small" variant="outlined" color="error"
                                     startIcon={<StopIcon size={14} />} onClick={stopGeneration}>
                                 Stop
@@ -1007,7 +1017,7 @@ export default function BendPanel({ models, active = true, isDocker = false }) {
                     </Box>
                     <ProbeBoard
                         registry={registry}
-                        loading={!!busy && loadingWeights}
+                        loading={(!!busy && loadingWeights) || liveLoading}
                         names={boardNames}
                         held={held}
                         lastTouched={lastTouched}
@@ -1108,7 +1118,7 @@ export default function BendPanel({ models, active = true, isDocker = false }) {
                 )}
 
                 {busy && (
-                    <LinearProgress variant={loadingWeights ? 'indeterminate' : 'determinate'}
+                    <LinearProgress variant={loadingWeights || busy === 'keep' ? 'indeterminate' : 'determinate'}
                                     value={progress} sx={{ mb: loadingWeights && view === 'rack' ? 0.5 : 1.5 }} />
                 )}
                 {/* The board carries its own loading overlay. */}

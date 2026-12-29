@@ -60,7 +60,8 @@ class BendLog:
                seed: int, duration: float, steps: Optional[int],
                fragment: Optional[str],
                warnings: Optional[List[str]] = None,
-               loras: Optional[List[Dict[str, Any]]] = None) -> str:
+               loras: Optional[List[Dict[str, Any]]] = None,
+               note: str = "", live: Optional[Dict[str, Any]] = None) -> str:
         entry = {
             "id": uuid.uuid4().hex[:12],
             "ts": time.time(),
@@ -75,8 +76,13 @@ class BendLog:
             # A bend on top of adapters only sounds the same with them.
             "loras": [{"path": str(l.get("path")), "strength": float(l.get("strength", 1.0))}
                       for l in (loras or []) if isinstance(l, dict)],
-            "note": "",
+            "note": str(note)[:_NOTE_MAX],
         }
+        if live:
+            # Kept from the player: {chunk_sec, index}. The player renders
+            # past the clip and trims, so the same seed at the same duration
+            # through /api/generate is a different sound.
+            entry["live"] = live
         with self._lock:
             entries = self._read()
             entries.append(entry)

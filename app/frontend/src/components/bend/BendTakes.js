@@ -27,9 +27,11 @@ import { generatedFragmentsWindowStyles as fragStyles } from '../../theme';
  *
  * takes: [{ key, title, titleColor, color, url, blob, filename, seed, body }]
  * autoPlay: { key, token } — play that take as soon as it lands; a new
- *   token replays (the Probe board: touch = hear, no second click).
+ *   token replays.
+ * silent / onPlay: the player and the takes never sound together: `silent`
+ *   (the player started) stops the takes, and playing one calls `onPlay`.
  */
-export default function BendTakes({ takes, isDocker = false, onMessage, autoPlay = null, compact = false }) {
+export default function BendTakes({ takes, isDocker = false, onMessage, autoPlay = null, compact = false, silent = false, onPlay }) {
     const audioRefs = useRef({});
     const [playing, setPlaying] = useState(null);      // take key
     const [time, setTime] = useState(0);
@@ -116,6 +118,7 @@ export default function BendTakes({ takes, isDocker = false, onMessage, autoPlay
         });
         audio.currentTime = Number.isFinite(audio.duration)
             ? Math.min(from, Math.max(0, audio.duration - 0.05)) : from;
+        onPlay?.();
         setPlaying(key);
         setTime(audio.currentTime);
         Promise.resolve(audio.play()).catch((err) => {
@@ -135,6 +138,10 @@ export default function BendTakes({ takes, isDocker = false, onMessage, autoPlay
         play(autoPlay.key);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [autoPlay?.token]);
+
+    useEffect(() => {
+        if (silent) Object.values(audioRefs.current).forEach(el => el?.pause());
+    }, [silent]);
 
     const reveal = (t) => {
         api.post('/api/reveal-fragment', { filename: t.filename })
